@@ -1,0 +1,143 @@
+/* Agentlar bilan suhbat. Javoblar faqat ulangan haqiqiy agentdan keladi. */
+const NAMES = { ace: "Ace", hunter: "Agent Hunter" };
+
+const CHIPS = {
+  ace: [["Holat", "holat"], ["Reyslar", "reyslar"], ["Hisobot", "hisobot"], ["Komissiya", "komissiya"],
+    ["Arizalar", "arizalar"], ["Tekshir", "tekshir"]],
+  hunter: [["Holat", "/status"], ["Hisobot", "/report"], ["Oxirgi postlar", "/last 10"], ["Manbalar", "/sources"],
+    ["Pauza", "/pause"], ["Davom", "/resume"], ["Sinov rejimi", "/dryrun on"], ["Jonli rejim", "/dryrun off"]],
+};
+
+const ERRORS = {
+  off: "Agent ofisga ulanmagan.", denied: "Maxfiy kalit mos kelmadi.", unreachable: "Agent javob bermayapti.",
+  starting: "Agent hali ishga tushyapti.", insecure: "Agent manzili https emas.", error: "Agent noto'g'ri javob qaytardi.",
+  bad_request: "So'rov qabul qilinmadi (500 belgidan oshmasin).",
+};
+
+function element(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function stored(key) {
+  try { return JSON.parse(sessionStorage.getItem(key)) || []; } catch { return []; }
+}
+
+export function createChat({ onAsk, onReply, onSelect }) {
+  const panel = document.getElementById("chat");
+  const tabs = [...panel.querySelectorAll("[data-tab]")];
+  const log = panel.querySelector(".messages");
+  const chips = panel.querySelector(".chips");
+  const note = panel.querySelector(".note");
+  const form = panel.querySelector("form");
+  const input = form.querySelector("input");
+  const send = form.querySelector("button");
+  const history = { ace: stored("chat2-ace"), hunter: stored("chat2-hunter") };
+  const busy = { ace: false, hunter: false };
+  const access = { ace: { ok: false, why: "Tekshirilyapti…" }, hunter: { ok: false, why: "Tekshirilyapti…" } };
+  let current = "ace";
+
+  function save(agent) {
+    history[agent] = history[agent].slice(-40);
+    try { sessionStorage.setItem(`chat2-${agent}`, JSON.stringify(history[agent])); } catch { /* xotira yopiq bo'lishi mumkin */ }
+  }
+
+  function render() {
+    panel.dataset.agent = current;
+    for (const tab of tabs) tab.setAttribute("aria-selected", String(tab.dataset.tab === current));
+    const rows = history[current].map((message, index) => {
+      const row = element("div", `message ${message.from}`);
+      row.append(element("div", "text", message.text));
+      if (message.confirm && index === history[current].length - 1) {
+        const actions = element("div", "confirm");
+        const yes = element("button", "danger", "Tasdiqlayman");
+        const no = element("button", "", "Bekor");
+        yes.type = no.type = "button";
+        yes.disabled = busy[current] || !access[current].ok;
+        yes.addEventListener("click", () => { delete message.confirm; ask(current, message.question, true); });
+        no.addEventListener("click", () => { delete message.confirm; push(current, "system", "Bekor qilindi, hech narsa o'zgarmadi."); });
+        actions.append(yes, no);
+        row.append(actions);
+      }
+      return row;
+    });
+    if (!rows.length) rows.push(element("div", "empty", `${NAMES[current]} bilan suhbat. Pastdagi tugmalardan birini bosing yoki yozing.`));
+    if (busy[current]) rows.push(element("div", "message agent typing", "yozyapti…"));
+    log.replaceChildren(...rows);
+    log.scrollTop = log.scrollHeight;
+    renderControls();
+  }
+
+  function renderControls() {
+    const { ok, why } = access[current];
+    const locked = !ok || busy[current];
+    note.hidden = ok;
+    note.textContent = why;
+    input.disabled = send.disabled = locked;
+    input.placeholder = ok ? `${NAMES[current]}ga yozing…` : "Suhbat uchun agent ulangan bo'lishi kerak";
+    chips.replaceChildren(...CHIPS[current].map(([label, text]) => {
+      const button = element("button", "", label);
+      button.type = "button";
+      button.disabled = locked;
+      button.addEventListener("click", () => ask(current, text));
+      return button;
+    }));
+  }
+
+  function push(agent, from, text, extra) {
+    history[agent].push({ from, text, ...extra });
+    save(agent);
+    if (agent === current) render();
+  }
+
+  async function ask(agent, text, confirmed = false) {
+    if (busy[agent] || !access[agent].ok) return;
+    busy[agent] = true;
+    push(agent, "user", confirmed ? `✔ Tasdiqlandi: ${text}` : text);
+    onAsk(agent);
+    let reply = "";
+    try {
+      const response = await fetch("/api/chat", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ agent, text, confirm: confirmed }),
+      });
+      if (response.status === 401) { location.assign("/login"); return; }
+      const data = await response.json();
+      if (!response.ok) throw new Error(ERRORS[data.error] || "Xatolik yuz berdi.");
+      reply = data.reply;
+      busy[agent] = false;
+      push(agent, "agent", reply, data.needs_confirm ? { confirm: true, question: text } : undefined);
+    } catch (error) {
+      busy[agent] = false;
+      push(agent, "system", `⚠️ ${error instanceof TypeError ? "Ofis serveri javob bermadi." : error.message}`);
+    }
+    onReply(agent, reply);
+  }
+
+  function select(agent) {
+    current = agent;
+    render();
+    onSelect(agent);
+  }
+
+  for (const tab of tabs) tab.addEventListener("click", () => select(tab.dataset.tab));
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const text = input.value.trim();
+    if (!text) return;
+    input.value = "";
+    ask(current, text);
+  });
+  render();
+
+  return {
+    select,
+    setAccess(agent, ok, why = "") {
+      if (access[agent].ok === ok && access[agent].why === why) return;
+      access[agent] = { ok, why };
+      if (agent === current) render();
+    },
+  };
+}

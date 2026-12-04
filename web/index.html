@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="uz">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Zeyd O.S</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <aside class="nav">
+    <div class="brand"><span class="logo">Z</span><div><b>Zeyd O.S</b><small>Agentlar ofisi</small></div></div>
+    <nav aria-label="Bo'limlar">
+      <a href="#ofis" data-link="ofis"><svg viewBox="0 0 24 24"><path d="M3 11.5 12 4l9 7.5M5.5 10v10h13V10M10 20v-6h4v6"/></svg><span>Ofis</span></a>
+      <a href="#hisobot" data-link="hisobot"><svg viewBox="0 0 24 24"><path d="M4 20V4M4 20h16M8 16v-5M12.5 16V8M17 16v-8"/></svg><span>Hisobotlar</span></a>
+      <a href="#faoliyat" data-link="faoliyat"><svg viewBox="0 0 24 24"><path d="M3 12h4l2.5-7 5 14 2.5-7h4"/></svg><span>Faoliyat</span></a>
+      <a href="#ulanish" data-link="ulanish"><svg viewBox="0 0 24 24"><path d="M9 7V3M15 7V3M7 7h10v4a5 5 0 0 1-10 0zM12 16v5"/></svg><span>Ulanish</span></a>
+    </nav>
+    <div class="team">
+      <a href="#ulanish" data-team="ace"><img src="img/ace.webp" alt=""><div><b>Ace</b><small>…</small></div><i></i></a>
+      <a href="#ulanish" data-team="hunter"><img src="img/hunter.webp" alt=""><div><b>Agent Hunter</b><small>…</small></div><i></i></a>
+    </div>
+  </aside>
+
+  <div class="content">
+    <header class="topbar">
+      <div>
+        <h1 id="title">Ofis</h1>
+        <p id="subtitle">Jonli rejim</p>
+      </div>
+      <div class="tools">
+        <div class="clock"><span id="clock">--:--:--</span><small id="date">Toshkent</small></div>
+        <button id="demo" type="button" aria-pressed="false">Demo rejim</button>
+        <form id="logout" method="post" action="/logout" hidden><button type="submit">Chiqish</button></form>
+      </div>
+    </header>
+    <div id="banner" hidden></div>
+
+    <section class="view" data-view="ofis">
+      <div class="kpis" id="kpis"></div>
+
+      <div class="workspace">
+        <div id="stage" role="img" aria-label="Ace va Agent Hunter ishlayotgan 3D ofis">
+          <div class="cameras" role="group" aria-label="Kamera">
+            <button type="button" data-camera="all" aria-pressed="true">Umumiy</button>
+            <button type="button" data-camera="ace" aria-pressed="false">Ace</button>
+            <button type="button" data-camera="hunter" aria-pressed="false">Agent Hunter</button>
+            <button type="button" data-camera="follow" aria-pressed="false">Kuzatish</button>
+            <button type="button" id="fullscreen" title="To'liq ekran" aria-label="To'liq ekran">⛶</button>
+          </div>
+          <div id="badge" hidden>DEMO</div>
+          <p class="hint">Sichqoncha bilan aylantiring · g'ildirak bilan yaqinlashtiring · qahramonni bossangiz suhbat ochiladi</p>
+        </div>
+
+        <aside id="chat" data-agent="ace" aria-label="Agentlar bilan suhbat">
+          <div class="tabs" role="tablist">
+            <button type="button" role="tab" data-tab="ace"><img src="img/ace.webp" alt="">Ace</button>
+            <button type="button" role="tab" data-tab="hunter"><img src="img/hunter.webp" alt="">Agent Hunter</button>
+          </div>
+          <div class="messages" aria-live="polite"></div>
+          <p class="note"></p>
+          <div class="chips"></div>
+          <form>
+            <input type="text" maxlength="500" autocomplete="off" aria-label="Xabar">
+            <button type="submit">Yuborish</button>
+          </form>
+        </aside>
+      </div>
+
+      <div class="crew">
+        <article class="agent" data-agent="ace">
+          <div class="card">
+            <img src="img/ace.webp" alt="">
+            <div class="who"><h2>ACE</h2><p>Reysga ro'yxatga olish yordamchisi</p></div>
+            <span class="pill">…</span>
+          </div>
+          <div class="now"><b>Hozir</b><span>…</span></div>
+          <ul class="feed"></ul>
+        </article>
+        <article class="agent" data-agent="hunter">
+          <div class="card">
+            <img src="img/hunter.webp" alt="">
+            <div class="who"><h2>AGENT HUNTER</h2><p>Kontent izlovchi, saralovchi va nashr qiluvchi</p></div>
+            <span class="pill">…</span>
+          </div>
+          <div class="now"><b>Hozir</b><span>…</span></div>
+          <ul class="feed"></ul>
+        </article>
+      </div>
+    </section>
+
+    <section class="view" data-view="hisobot" hidden>
+      <h2 class="group ace">Ace · reyslar va arizalar</h2>
+      <div class="grid">
+        <article class="panel wide" id="r-money"><h3>Jadval bo'yicha jami</h3><div class="body"></div></article>
+        <article class="panel" id="r-ace-week"><h3>Oxirgi 7 kun: jadvalga yozilgan arizalar</h3><div class="body"></div></article>
+        <article class="panel" id="r-kinds"><h3>Mijozlar manba turi bo'yicha</h3><div class="body"></div></article>
+        <article class="panel wide" id="r-flights"><h3>Ochiq reyslar</h3><div class="body"></div></article>
+      </div>
+      <h2 class="group hunter">Agent Hunter · kontent</h2>
+      <div class="grid">
+        <article class="panel wide" id="r-today"><h3>Bugun</h3><div class="body"></div></article>
+        <article class="panel" id="r-hunter-week"><h3>Oxirgi 7 kun: postlar</h3><div class="body"></div></article>
+        <article class="panel" id="r-reasons"><h3>Rad etish sabablari (7 kun)</h3><div class="body"></div></article>
+        <article class="panel wide" id="r-sources"><h3>Manba kanallar</h3><div class="body"></div></article>
+      </div>
+    </section>
+
+    <section class="view" data-view="faoliyat" hidden>
+      <div class="filters" role="group" aria-label="Filtr">
+        <button type="button" data-filter="all" aria-pressed="true">Hammasi</button>
+        <button type="button" data-filter="ace" aria-pressed="false">Ace</button>
+        <button type="button" data-filter="hunter" aria-pressed="false">Agent Hunter</button>
+      </div>
+      <ol id="timeline"></ol>
+    </section>
+
+    <section class="view" data-view="ulanish" hidden>
+      <div class="grid" id="connections"></div>
+    </section>
+  </div>
+
+  <script type="module" src="app.js"></script>
+  <script>
+    setTimeout(function () {
+      if (window.officeReady) return;
+      var banner = document.getElementById("banner");
+      banner.hidden = false;
+      banner.textContent = "Dashboard yuklanmadi. Internet aloqasini (3D kutubxona uchun kerak) va brauzerda WebGL yoqilganini tekshiring.";
+    }, 10000);
+  </script>
+</body>
+</html>

@@ -1,0 +1,124 @@
+"""Dashboard serveri: parol himoyasi va mahalliy rejim.  python -m unittest discover -s tests"""
+import http.client
+import json
+import sys
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from urllib.parse import urlencode
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import server  # noqa: E402
+from auth import COOKIE, PER_CLIENT, SESSION_SECONDS, WINDOW_SECONDS, Auth  # noqa: E402
+
+PASSWORD = "sinov-paroli-uzun-123"
+HOST = "zeyd.example.app"
+
+
+class Running:
+    def __init__(self, auth):
+        empty = Path(tempfile.mkdtemp()) / "office.env"
+        self.http = server.make_server(0, server.ProcessWatcher(), server.AgentLinks(empty), auth)
+        threading.Thread(target=self.http.serve_forever, daemon=True).start()
+
+    def request(self, method, path, body=None, host=HOST, **headers):
+        connection = http.client.HTTPConnection("127.0.0.1", self.http.server_address[1], timeout=10)
+        connection.request(method, path, body, {"Host": host, **headers})
+        response = connection.getresponse()
+        data = response.read()
+        connection.close()
+        return response, data
+
+    def login(self, password, **headers):
+        return self.request("POST", "/login", urlencode({"password": password}),
+                            **{"Content-Type": "application/x-www-form-urlencoded", **headers})
+
+    def close(self):
+        self.http.shutdown()
+        self.http.server_close()
+
+
+class PasswordMode(unittest.TestCase):
+    def setUp(self):
+        self.now = [1_000_000.0]
+        self.auth = Auth(PASSWORD, clock=lambda: self.now[0])
+        self.app = Running(self.auth)
+        self.addCleanup(self.app.close)
+
+    def cookie(self):
+        response, _ = self.app.login(PASSWORD)
+        header = response.getheader("Set-Cookie")
+        self.assertIn("HttpOnly", header)
+        self.assertIn("Secure", header)
+        self.assertIn("SameSite=Strict", header)
+        return header.split(";")[0]
+
+    def test_nothing_is_readable_without_login(self):
+        for path in ("/", "/app.js", "/index.html", "/img/ace.webp", "/%2e%2e/server.py"):
+            response, _ = self.app.request("GET", path)
+            self.assertEqual((response.status, response.getheader("Location")), (303, "/login"), path)
+        self.assertEqual(self.app.request("GET", "/api/status")[0].status, 401)
+        response, _ = self.app.request("POST", "/api/chat", "{}", **{"Content-Type": "application/json"})
+        self.assertEqual(response.status, 401)
+        self.assertEqual(self.app.request("HEAD", "/index.html")[0].status, 303)
+        self.assertEqual(self.app.request("GET", "/health")[0].status, 200)
+        self.assertEqual(self.app.request("GET", "/login")[0].status, 200)
+
+    def test_login_opens_dashboard_and_session_expires(self):
+        cookie = self.cookie()
+        response, body = self.app.request("GET", "/api/status", Cookie=cookie)
+        self.assertEqual(response.status, 200)
+        self.assertTrue(json.loads(body)["hosted"])
+        self.assertEqual(self.app.request("GET", "/", Cookie=cookie)[0].status, 200)
+        self.assertEqual(self.app.request("GET", "/img/", Cookie=cookie)[0].status, 404)
+        self.assertEqual(self.app.request("GET", "/../server.py", Cookie=cookie)[0].status, 404)
+        forged = f"{COOKIE}={int(self.now[0]) + 999999}.{'0' * 64}"
+        self.assertEqual(self.app.request("GET", "/api/status", Cookie=forged)[0].status, 401)
+        self.now[0] += SESSION_SECONDS + 1
+        self.assertEqual(self.app.request("GET", "/api/status", Cookie=cookie)[0].status, 401)
+
+    def test_other_sites_cannot_send_commands(self):
+        cookie = self.cookie()
+        message = json.dumps({"agent": "hunter", "text": "/status"})
+        kind = {"Content-Type": "application/json", "Cookie": cookie}
+        response, _ = self.app.request("POST", "/api/chat", message, Origin="https://yomon.example", **kind)
+        self.assertEqual(response.status, 403)
+        response, _ = self.app.request("POST", "/api/chat", message, Origin=f"https://{HOST}", **kind)
+        self.assertEqual(response.status, 409)  # ruxsat bor, lekin agent ulanmagan
+        self.assertEqual(self.app.login(PASSWORD, Origin="https://yomon.example")[0].status, 403)
+
+    def test_guessing_is_locked_out_for_a_while(self):
+        client = {"X-Forwarded-For": "1.1.1.1, 9.9.9.9"}
+        for _ in range(PER_CLIENT):
+            self.assertEqual(self.app.login("notogri", **client)[0].status, 303)
+        self.assertEqual(self.app.login(PASSWORD, **client)[0].status, 429)
+        # soxta birinchi qiymat bilan chetlab o'tib bo'lmaydi
+        self.assertEqual(self.app.login(PASSWORD, **{"X-Forwarded-For": "2.2.2.2, 9.9.9.9"})[0].status, 429)
+        self.now[0] += WINDOW_SECONDS + 1
+        self.assertIsNotNone(self.app.login(PASSWORD, **client)[0].getheader("Set-Cookie"))
+
+    def test_short_password_is_refused(self):
+        with self.assertRaises(ValueError):
+            Auth("qisqa")
+
+
+class LocalMode(unittest.TestCase):
+    def test_only_this_computer_is_served(self):
+        app = Running(None)
+        self.addCleanup(app.close)
+        self.assertEqual(app.request("GET", "/api/status", host="127.0.0.1:8765")[0].status, 200)
+        self.assertEqual(app.request("GET", "/api/status", host=HOST)[0].status, 403)
+        response, _ = app.request("GET", "/api/status", host="localhost:8765", Origin="https://yomon.example")
+        self.assertEqual(response.status, 403)
+
+    def test_links_come_from_environment_on_a_server(self):
+        missing = Path(tempfile.mkdtemp()) / "office.env"
+        links = server.read_links(missing, {"ACE_URL": "https://a.example", "ACE_TOKEN": "t" * 30})
+        self.assertEqual(list(links), ["ace"])
+        self.assertEqual(server.read_links(missing), {})
+
+
+if __name__ == "__main__":
+    unittest.main()
