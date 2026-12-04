@@ -343,8 +343,17 @@ class AceReader:
 
 # ---------- HTTP ----------
 
+# Ilovani o'rnatish uchun brauzer kirishdan OLDIN so'raydigan fayllar. Faqat shular parolsiz beriladi
+# (aniq nomlar ro'yxati): ularda belgi va nomdan boshqa ma'lumot yo'q.
+PUBLIC_FILES = frozenset({
+    "/manifest.webmanifest", "/sw.js", "/offline.html", "/icons/favicon-64.png", "/icons/icon-192.png",
+    "/icons/icon-512.png", "/icons/maskable-512.png", "/icons/apple-touch-icon.png",
+})
+
+
 class Handler(SimpleHTTPRequestHandler):
-    extensions_map = {**SimpleHTTPRequestHandler.extensions_map, ".js": "text/javascript", ".webp": "image/webp"}
+    extensions_map = {**SimpleHTTPRequestHandler.extensions_map, ".js": "text/javascript", ".webp": "image/webp",
+                      ".webmanifest": "application/manifest+json"}
     server_version = "ZeydOS"
     sys_version = ""
     timeout = 30  # sekin yoki tashlab ketilgan ulanishlar oqimlarni band qilib turmasin
@@ -405,6 +414,8 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_error(403)
         elif self.auth is not None and path == "/login":
             self._send(200, "text/html; charset=utf-8", login_page("Parol noto'g'ri." if "xato" in self.path else ""))
+        elif path in PUBLIC_FILES:
+            super().do_GET()
         elif not self._gate(path):
             return
         elif path == "/api/status":
@@ -420,12 +431,20 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_error(404)
         return None
 
-    def _login(self) -> None:
+    def _read_body(self) -> bytes:
+        """So'rov matni rad etishdan OLDIN o'qiladi: o'qilmay qolsa, ulanish uzilib, javob yetib bormasligi mumkin.
+        Juda katta yoki noto'g'ri uzunlik — bo'sh qaytadi."""
         try:
             length = int(self.headers.get("Content-Length", "0"))
-            if not 0 < length <= 1024:
+        except ValueError:
+            return b""
+        return self.rfile.read(length) if 0 < length <= MAX_BODY else b""
+
+    def _login(self, body: bytes) -> None:
+        try:
+            if not 0 < len(body) <= 1024:
                 raise ValueError
-            password = parse_qs(self.rfile.read(length).decode("utf-8"))["password"][0]
+            password = parse_qs(body.decode("utf-8"))["password"][0]
         except (ValueError, KeyError, UnicodeDecodeError):
             self._redirect("/login?xato=1")
             return
@@ -439,11 +458,12 @@ class Handler(SimpleHTTPRequestHandler):
             self._redirect("/login?xato=1")
 
     def do_POST(self) -> None:
+        raw = self._read_body()
         if not self._allowed_source():
             self.send_error(403)
             return
         if self.auth is not None and self.path == "/login":
-            self._login()
+            self._login(raw)
             return
         if self.auth is not None and self.path == "/logout":
             self._redirect("/login", self._cookie("", 0))
@@ -455,10 +475,7 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_error(404)
             return
         try:
-            length = int(self.headers.get("Content-Length", "0"))
-            if not 0 < length <= MAX_BODY:
-                raise ValueError
-            body = json.loads(self.rfile.read(length))
+            body = json.loads(raw)  # bo'sh yoki juda katta so'rov ham shu yerda rad etiladi
             name, text, confirm = body["agent"], body["text"].strip(), body.get("confirm") is True
             if name not in AGENTS or not 0 < len(text) <= 500:
                 raise ValueError

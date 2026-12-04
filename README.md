@@ -25,6 +25,14 @@ Shu papka alohida xizmat sifatida deploy qilinadi (`Dockerfile`, tashqi kutubxon
 Parol 5 marta xato terilsa, o'sha manzil 10 daqiqaga bloklanadi. Kirish 7 kun saqlanadi; parol almashsa, bekor bo'ladi.
 Testlar: `python -m unittest discover -s tests`.
 
+## Ilova sifatida o'rnatish
+Server manzilini oching va:
+- **Android (Chrome):** tepadagi «O'rnatish» tugmasi yoki menyu → «Ilovani o'rnatish».
+- **iPhone / iPad (Safari):** Ulashish → «Bosh ekranga» → Qo'shish. Ilova ichida parol bir marta qayta so'raladi.
+- **Kompyuter (Chrome / Edge):** tepadagi «O'rnatish» tugmasi yoki manzil qatoridagi o'rnatish belgisi.
+
+Ilova ma'lumotni qurilmada saqlamaydi; internet kerak.
+
 ## Bo'limlar
 | Bo'lim | Nima ko'rsatadi |
 |---|---|

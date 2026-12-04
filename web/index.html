@@ -2,9 +2,16 @@
 <html lang="uz">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Zeyd O.S</title>
-  <link rel="icon" href="data:,">
+  <link rel="icon" type="image/png" href="/icons/favicon-64.png">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <meta name="theme-color" content="#0a0f1f">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Zeyd O.S">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="stylesheet" href="style.css">
   <script type="importmap">
     {
@@ -38,11 +45,16 @@
       </div>
       <div class="tools">
         <div class="clock"><span id="clock">--:--:--</span><small id="date">Toshkent</small></div>
+        <button id="install" type="button" hidden>⤓ O'rnatish</button>
         <button id="demo" type="button" aria-pressed="false">Demo rejim</button>
         <form id="logout" method="post" action="/logout" hidden><button type="submit">Chiqish</button></form>
       </div>
     </header>
     <div id="banner" hidden></div>
+    <div id="install-help" hidden>
+      <p><b>iPhone / iPad:</b> Safari'da shu sahifani oching → pastdagi <b>Ulashish</b> belgisi → <b>«Bosh ekranga»</b> → <b>Qo'shish</b>.</p>
+      <button type="button">Yopish</button>
+    </div>
 
     <section class="view" data-view="ofis">
       <div class="kpis" id="kpis"></div>
@@ -128,6 +140,7 @@
     </section>
   </div>
 
+  <script type="module" src="pwa.js"></script>
   <script type="module" src="app.js"></script>
   <script>
     setTimeout(function () {

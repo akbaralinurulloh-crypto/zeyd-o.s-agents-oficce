@@ -59,6 +59,13 @@ h1 { margin: 0; font-size: 23px; }
 .clock small { display: block; color: var(--muted); font-size: 11px; }
 #demo[aria-pressed="true"] { background: #f5b52e; color: #1b1300; border-color: #f5b52e; font-weight: 700; }
 #logout { margin: 0; }
+#install { background: #25356b; border-color: #4763b8; font-weight: 700; }
+#install-help { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; padding: 10px 16px; border-radius: 12px; background: #17244a; border: 1px solid #3a549c; }
+#install-help p { margin: 0; }
+/* Ilova rejimida telefon tirqishi va pastki chizig'i ostida qolmaslik */
+body { padding-bottom: env(safe-area-inset-bottom); }
+.content { padding-right: max(20px, env(safe-area-inset-right)); }
+.nav { padding-top: calc(18px + env(safe-area-inset-top)); padding-left: max(14px, env(safe-area-inset-left)); }
 #banner { margin-bottom: 12px; padding: 9px 16px; border-radius: 10px; background: #3a2c0b; color: var(--warn); border: 1px solid #6b5217; }
 
 /* ---------- ko'rsatkichlar ---------- */
@@ -209,10 +216,12 @@ td .track { display: inline-block; vertical-align: middle; width: min(260px, 40v
 }
 @media (max-width: 700px) {
   body { grid-template-columns: 1fr; }
-  .nav { position: sticky; z-index: 10; height: auto; flex-direction: row; justify-content: space-between; padding: 8px 12px; border-right: 0; border-bottom: 1px solid var(--line); }
-  .nav nav { flex-direction: row; }
+  .nav { position: sticky; z-index: 10; height: auto; flex-direction: row; justify-content: space-around; padding: calc(8px + env(safe-area-inset-top)) 12px 8px; border-right: 0; border-bottom: 1px solid var(--line); }
+  .nav nav { flex-direction: row; justify-content: space-around; flex: 1; }
   .brand, .team { display: none; }
   .content { padding: 0 12px 20px; }
+  .tools { flex-wrap: wrap; gap: 8px; }
+  .tools button { padding: 7px 11px; font-size: 13px; }
   .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .bubble { max-width: 140px; font-size: 10px; padding: 3px 7px 5px; }
   .bubble b { font-size: 8px; }

@@ -87,10 +87,11 @@ def copy_railway() -> None:
         sys.exit("Avval ikkala agentning https manzili sozlansin: python ulash.py manzil <ace|hunter> https://...")
     lines = [f"{name.upper()}_{part}={value}" for name, (url, token) in remote.items()
              for part, value in (("URL", url), ("TOKEN", token))]
+    lines += ["PORT=8080", "DASHBOARD_PASSWORD="]
     command = ["clip"] if sys.platform == "win32" else ["pbcopy"]
     subprocess.run(command, input="\n".join(lines).encode("ascii"), check=True)
-    print("✅ 4 ta o'zgaruvchi nusxalandi (maxfiy kalitlar bor). Railway'da Raw Editor'ga Ctrl+V qiling,")
-    print("   so'ng o'zingiz DASHBOARD_PASSWORD (kamida 12 belgi) qo'shing.")
+    print("✅ O'zgaruvchilar nusxalandi (maxfiy kalitlar bor). Railway'da Raw Editor'ga Ctrl+V qiling,")
+    print("   DASHBOARD_PASSWORD= dan keyin parolingizni (kamida 12 belgi) o'zingiz yozing.")
 
 
 def check() -> None:

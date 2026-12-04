@@ -66,6 +66,18 @@ class PasswordMode(unittest.TestCase):
         self.assertEqual(self.app.request("GET", "/health")[0].status, 200)
         self.assertEqual(self.app.request("GET", "/login")[0].status, 200)
 
+    def test_only_the_install_files_are_public(self):
+        for path in server.PUBLIC_FILES:
+            self.assertEqual(self.app.request("GET", path)[0].status, 200, path)
+        response, body = self.app.request("GET", "/manifest.webmanifest")
+        self.assertEqual(response.getheader("Content-Type"), "application/manifest+json")
+        manifest = json.loads(body)
+        self.assertEqual((manifest["name"], manifest["display"]), ("Zeyd O.S", "standalone"))
+        for icon in manifest["icons"]:
+            self.assertIn(icon["src"], server.PUBLIC_FILES)
+        for path in ("/icons/", "/icons/../app.js", "/sw.js/../index.html", "/pwa.js", "/img/hunter.webp"):
+            self.assertEqual(self.app.request("GET", path)[0].status, 303, path)
+
     def test_login_opens_dashboard_and_session_expires(self):
         cookie = self.cookie()
         response, body = self.app.request("GET", "/api/status", Cookie=cookie)

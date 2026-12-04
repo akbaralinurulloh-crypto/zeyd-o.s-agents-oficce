@@ -71,8 +71,11 @@ class Auth:
 def login_page(message: str = "") -> bytes:
     note = f'<p class="note" role="alert">{message}</p>' if message else ""
     return f"""<!doctype html>
-<html lang="uz"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Zeyd O.S · Kirish</title><link rel="icon" href="data:,">
+<html lang="uz"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Zeyd O.S · Kirish</title><link rel="icon" type="image/png" href="/icons/favicon-64.png">
+<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<meta name="theme-color" content="#0a0f1f"><meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Zeyd O.S">
 <style>
 *{{box-sizing:border-box}}body{{margin:0;min-height:100vh;display:grid;place-items:center;padding:20px;
 background:radial-gradient(900px 500px at 50% -10%,#1c2b5e,#060915) fixed;color:#e8eeff;font:15px/1.45 "Segoe UI",system-ui,sans-serif}}
