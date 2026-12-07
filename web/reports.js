@@ -1,4 +1,6 @@
 /* Hisobotlar bo'limi. Faqat ulangan agentning haqiqiy ma'lumoti ko'rsatiladi. */
+import { BY_KEY } from "./roster.js";
+
 const WEEK = {
   ace: [{ key: "done", label: "Jadvalga yozilgan ariza", color: "#3987e5" }],
   hunter: [
@@ -133,7 +135,30 @@ function put(id, data, build) {
   if (open) body.querySelector("details")?.setAttribute("open", "");
 }
 
-export function renderReports(ace, hunter) {
+/* Muhtashamning har bir agenti: holati, ko'rsatkichlari va sizdan kutilayotgan narsalar. */
+function squad(agents) {
+  const grid = element("div", "squad");
+  for (const agent of agents) {
+    const spec = BY_KEY[agent.key];
+    const card = element("div", "member");
+    card.style.setProperty("--accent", spec.color);
+    const head = element("h4", "", `${spec.icon} ${spec.name}`);
+    head.append(element("span", `pill ${agent.enabled ? "online" : "paused"}`, agent.enabled ? "Yoqilgan" : "To'xtatilgan"));
+    const numbers = element("dl", "facts");
+    for (const [name, value] of agent.figures || []) numbers.append(element("dt", "", name), element("dd", "", value == null ? "—" : Number.isInteger(value) ? amount(value) : String(value)));
+    card.append(head, numbers);
+    if (!agent.enabled && agent.reason) card.append(element("p", "", agent.reason));
+    for (const note of agent.notes || []) card.append(element("p", "caution", note));
+    grid.append(card);
+  }
+  return grid;
+}
+
+export function renderReports(ace, hunter, muhtasham) {
+  put("r-muhtasham", muhtasham?.agents, () => muhtasham?.agents?.length
+    ? [squad(muhtasham.agents)]
+    : [empty("Muhtasham ulanganda shu yerda 9 agentning haqiqiy ko'rsatkichlari chiqadi.")]);
+
   const needAce = "Ace ulanganda shu yerda Google Sheets'dagi haqiqiy ma'lumot chiqadi.";
   const needHunter = "Agent Hunter ulanganda shu yerda uning haqiqiy ma'lumoti chiqadi.";
 

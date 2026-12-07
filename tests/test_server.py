@@ -6,6 +6,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 from urllib.parse import urlencode
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -130,6 +131,47 @@ class LocalMode(unittest.TestCase):
         links = server.read_links(missing, {"ACE_URL": "https://a.example", "ACE_TOKEN": "t" * 30})
         self.assertEqual(list(links), ["ace"])
         self.assertEqual(server.read_links(missing), {})
+        both = server.read_links(missing, {"MUHTASHAM_URL": "https://m.example/api", "MUHTASHAM_TOKEN": "m" * 30})
+        self.assertEqual(list(both), ["muhtasham"])
+
+
+class Muhtasham(unittest.TestCase):
+    STATUS = {
+        "polling": True, "paused": False, "version": "0.11.0",
+        "agents": [
+            {"key": "ceo", "name": "CEO", "enabled": True, "figures": [["Bugungi ishlar", 3]], "notes": [], "events": []},
+            {"key": "publishing", "name": "Nashr agenti", "enabled": False, "reason": "Agent o'chirilgan",
+             "figures": [["Jami nashr", None]], "notes": ["«Umra» 19:05 da o'zi tasdiqlanadi"],
+             "events": [{"id": "1:x", "at": 0, "text": "Nashr rejalashtirildi"}]},
+            {"key": "begona", "name": "?"},
+        ],
+    }
+
+    def setUp(self):
+        path = Path(tempfile.mkdtemp()) / "office.env"
+        path.write_text("MUHTASHAM_URL=https://m.example/api\nMUHTASHAM_TOKEN=" + "m" * 30, encoding="utf-8")
+        self.links = server.AgentLinks(path)
+        self.links.results["muhtasham"] = ("ok", self.STATUS, server.time.monotonic())
+
+    def test_status_keeps_only_known_agents(self):
+        data = server.build_status(server.ProcessWatcher(), self.links)["muhtasham"]
+        self.assertEqual((data["link"], data["online"]), ("ok", True))
+        self.assertEqual([a["key"] for a in data["agents"]], ["ceo", "publishing"])
+
+    def test_chat_only_reports_and_never_calls_the_agent(self):
+        with mock.patch.object(server, "call_agent", side_effect=AssertionError("tarmoqqa chiqmasin")):
+            code, data = self.links.report("publishing", "holat")
+            self.assertEqual((code, data["needs_confirm"]), (200, False))
+            self.assertIn("To'xtatilganman: Agent o'chirilgan", data["reply"])
+            self.assertIn("Jami nashr: —", data["reply"])
+            self.assertIn("19:05", self.links.report("ceo", "e'tibor")[1]["reply"])
+            self.assertIn("faqat hisobot", self.links.report("publishing", "hozir nashr qil")[1]["reply"])
+
+    def test_unlinked_and_unreachable(self):
+        self.links.results["muhtasham"] = ("denied", {}, server.time.monotonic())
+        self.assertEqual(self.links.report("ceo", "holat"), (502, {"error": "denied"}))
+        empty = server.AgentLinks(Path(tempfile.mkdtemp()) / "office.env")
+        self.assertEqual(empty.report("ceo", "holat"), (409, {"error": "off"}))
 
 
 if __name__ == "__main__":

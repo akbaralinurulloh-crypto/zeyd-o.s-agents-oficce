@@ -54,18 +54,52 @@ function guide(key, data) {
   return nodes;
 }
 
-const HOSTED_NOTE = "Dashboard serverda. Ulanish sozlamalari Railway'dagi Variables bo'limida (ACE_URL, ACE_TOKEN, HUNTER_URL, HUNTER_TOKEN).";
+const HOSTED_NOTE = "Dashboard serverda. Ulanish sozlamalari Railway'dagi Variables bo'limida (ACE_URL, ACE_TOKEN, HUNTER_URL, HUNTER_TOKEN, MUHTASHAM_URL, MUHTASHAM_TOKEN).";
+
+function muhtashamCard(data, hosted) {
+  const card = element("article", "panel connection");
+  const head = element("h3", "", "Muhtasham · 9 agent");
+  const ok = data.link === "ok";
+  head.append(element("span", `pill ${ok ? (data.online ? "online" : "reader") : ""}`, LINK_TEXT[data.link] || data.link));
+  const facts = element("dl", "facts");
+  const fact = (name, value) => facts.append(element("dt", "", name), element("dd", "", value));
+  fact("Fon xizmati", ok ? (data.online ? "Ishlayapti" : "Javob bermayapti") : "—");
+  fact("Umumiy to'xtatish", ok ? (data.paused ? "Yoqilgan (hamma agent to'xtagan)" : "O'chiq") : "—");
+  fact("Versiya", ok && data.version ? data.version : "—");
+  fact("Suhbat", ok ? "Faqat hisobot (buyruq yuborilmaydi)" : "O'chiq");
+  const nodes = [];
+  if (ok) nodes.push(element("p", "", "Ofis faqat sonlar va holatlarni o'qiydi: mijoz ismi, telefoni va xabar matni olinmaydi."));
+  else if (hosted) nodes.push(element("p", "", HOSTED_NOTE));
+  else {
+    nodes.push(element("p", "", "Serverdagi Muhtashamni ulash:"), steps([
+      ["Muhtashamning yangi kodi GitHub orqali serverga chiqqan bo'lsin."],
+      ["Kalit yarating va manzilni yozib qo'ying (manzil /api bilan tugaydi):", `${FOLDER} muhtasham https://SIZNING-MANZIL/api`],
+      ["Kalitni nusxalang va Muhtasham backend xizmatining OFFICE_TOKEN o'zgaruvchisiga o'zingiz joylang:", `${FOLDER} nusxa muhtasham`],
+      ["Ulanishni tekshiring:", `${FOLDER} holat`],
+    ]));
+  }
+  return { card, parts: [head, facts, ...nodes] };
+}
 
 let drawn = "";
 export function renderConnections(status, onCheck) {
   const root = document.getElementById("connections");
-  const signature = JSON.stringify(["ace", "hunter"].map((key) => {
+  const office = status?.muhtasham || { link: "off" };
+  const signature = JSON.stringify([office.link, office.online, office.paused, office.version, ["ace", "hunter"].map((key) => {
     const d = status?.[key] || {};
     return [d.link, d.polling, d.remote, d.source, d.db, Math.floor((d.uptime || 0) / 60)];
-  }));
+  })]);
   if (signature === drawn) return;
   drawn = signature;
-  root.replaceChildren(...["ace", "hunter"].map((key) => {
+  const again = () => {
+    const button = element("button", "", "Qayta tekshirish");
+    button.type = "button";
+    button.addEventListener("click", () => { drawn = ""; onCheck(); });
+    return button;
+  };
+  const squad = muhtashamCard(office, status?.hosted);
+  squad.card.append(...squad.parts, again());
+  root.replaceChildren(squad.card, ...["ace", "hunter"].map((key) => {
     const data = status?.[key] || { link: "off" };
     const card = element("article", "panel connection");
     const head = element("h3", "", key === "ace" ? "Ace" : "Agent Hunter");
@@ -78,11 +112,8 @@ export function renderConnections(status, onCheck) {
     fact("Telegram bot", data.link === "ok" && data.polling ? "Ishlayapti" : "Bu ulanishdan ko'rinmayapti");
     fact("Suhbat", data.link === "ok" ? "Yoqilgan" : "O'chiq");
     if (data.uptime != null && data.link === "ok") fact("Ulanish davomiyligi", `${Math.floor(data.uptime / 60)} daqiqa`);
-    const check = element("button", "", "Qayta tekshirish");
-    check.type = "button";
-    check.addEventListener("click", () => { drawn = ""; onCheck(); });
     const advice = status?.hosted && data.link !== "ok" ? [element("p", "", HOSTED_NOTE)] : guide(key, data);
-    card.append(head, facts, ...advice, check);
+    card.append(head, facts, ...advice, again());
     return card;
   }));
 }

@@ -25,6 +25,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+import muhtasham
 from auth import COOKIE, SESSION_SECONDS, Auth, login_page
 
 ROOT = Path(__file__).resolve().parent
@@ -35,9 +36,11 @@ HUNTER_DB = Path(os.environ.get("HUNTER_DB") or ROOT.parent / "Agent Hunter" / "
 PORT = int(os.environ.get("PORT") or 8765)
 TASHKENT = timezone(timedelta(hours=5))
 HEARTBEAT_FRESH = 120  # soniya: Agent Hunter har 30 soniyada "tirik" belgisi yozadi
-AGENTS = ("ace", "hunter")
+AGENTS = ("ace", "hunter")   # har biri alohida bot, o'z ofis API'si bilan
+LINKS = (*AGENTS, "muhtasham")   # muhtasham: bitta ulanish, ichida 9 agent (faqat o'qiladi)
 POLL_SECONDS = 3.0
 STALE_SECONDS = 20.0
+SLOW_LINKS = {"muhtasham": (15.0, 60.0)}   # (so'rash oralig'i, eskirish muddati): bazadan ko'p son o'qiydi
 MAX_BODY = 4096
 
 PROCESS_PATTERNS = {
@@ -90,7 +93,7 @@ def call_agent(url: str, token: str, path: str, body: dict | None = None, timeou
 
 
 def read_links(path: Path, env: dict | None = None) -> dict[str, tuple[str, str]]:
-    """ACE_URL, ACE_TOKEN, HUNTER_URL, HUNTER_TOKEN: serverda muhit o'zgaruvchilaridan, kompyuterda office.env dan."""
+    """ACE_URL, ACE_TOKEN, HUNTER_URL, HUNTER_TOKEN, MUHTASHAM_URL, MUHTASHAM_TOKEN: serverda muhit o'zgaruvchilaridan, kompyuterda office.env dan."""
     values = {key: value.strip() for key, value in (env or {}).items()}
     try:
         lines = path.read_text(encoding="utf-8-sig").splitlines()
@@ -102,7 +105,7 @@ def read_links(path: Path, env: dict | None = None) -> dict[str, tuple[str, str]
             values[key.strip()] = value.strip()
     return {
         name: (values[f"{name.upper()}_URL"], values[f"{name.upper()}_TOKEN"])
-        for name in AGENTS
+        for name in LINKS
         if values.get(f"{name.upper()}_URL") and values.get(f"{name.upper()}_TOKEN")
     }
 
@@ -131,13 +134,13 @@ class AgentLinks:
                 self.refresh(name)
             except Exception as error:  # bitta noto'g'ri javob so'rov oqimini o'ldirmasin
                 print(f"{name}: {type(error).__name__}", flush=True)
-            time.sleep(POLL_SECONDS)
+            time.sleep(SLOW_LINKS.get(name, (POLL_SECONDS,))[0])
 
     def snapshot(self, name: str) -> tuple[str, dict]:
         if name not in self.configured():
             return "off", {}
         state, data, at = self.results.get(name, ("starting", {}, time.monotonic()))
-        if time.monotonic() - at > STALE_SECONDS:
+        if time.monotonic() - at > SLOW_LINKS.get(name, (0, STALE_SECONDS))[1]:
             return "unreachable", {}
         return state, data
 
@@ -149,6 +152,13 @@ class AgentLinks:
         if state != "ok" or not isinstance(data.get("reply"), str):
             return 502, {"error": state if state != "ok" else "error"}
         return 200, {"reply": data["reply"], "needs_confirm": data.get("needs_confirm") is True}
+
+    def report(self, key: str, text: str) -> tuple[int, dict]:
+        """Muhtasham agentlari: javob oxirgi olingan holatdan tuziladi, agentga hech narsa yuborilmaydi."""
+        state, data = self.snapshot("muhtasham")
+        if state != "ok":
+            return (409 if state == "off" else 502), {"error": state}
+        return 200, {"reply": muhtasham.reply(data, key, text), "needs_confirm": False}
 
 
 # ---------- shu kompyuterdagi jarayon va bazalar (ulanmagan holat uchun) ----------
@@ -286,8 +296,25 @@ def agent_status(name: str, watcher: ProcessWatcher, links: AgentLinks) -> dict:
     return data
 
 
+def muhtasham_status(links: AgentLinks) -> dict:
+    state, remote = links.snapshot("muhtasham")
+    agents = remote.get("agents")
+    return {
+        "link": state,
+        "online": state == "ok" and bool(remote.get("polling")),
+        "paused": bool(remote.get("paused")),
+        "version": remote.get("version"),
+        "agents": [a for a in agents if isinstance(a, dict) and a.get("key") in muhtasham.KEYS]
+        if isinstance(agents, list) else [],
+    }
+
+
 def build_status(watcher: ProcessWatcher, links: AgentLinks) -> dict:
-    return {"now": time.time(), **{name: agent_status(name, watcher, links) for name in AGENTS}}
+    return {
+        "now": time.time(),
+        **{name: agent_status(name, watcher, links) for name in AGENTS},
+        "muhtasham": muhtasham_status(links),
+    }
 
 
 # ---------- Ace o'qish jarayoni ----------
@@ -477,12 +504,12 @@ class Handler(SimpleHTTPRequestHandler):
         try:
             body = json.loads(raw)  # bo'sh yoki juda katta so'rov ham shu yerda rad etiladi
             name, text, confirm = body["agent"], body["text"].strip(), body.get("confirm") is True
-            if name not in AGENTS or not 0 < len(text) <= 500:
+            if name not in (*AGENTS, *muhtasham.KEYS) or not 0 < len(text) <= 500:
                 raise ValueError
         except (ValueError, KeyError, TypeError, AttributeError):
             self._json(400, {"error": "bad_request"})
             return
-        self._json(*self.links.chat(name, text, confirm))
+        self._json(*(self.links.report(name, text) if name in muhtasham.KEYS else self.links.chat(name, text, confirm)))
 
     def end_headers(self) -> None:
         self.send_header("Cache-Control", "no-store")
@@ -518,7 +545,7 @@ def main() -> None:
     links = AgentLinks(env=dict(os.environ) if hosted else None)
     if not hosted:
         threading.Thread(target=watcher.run_forever, daemon=True).start()
-    for name in AGENTS:
+    for name in LINKS:
         threading.Thread(target=links.run_forever, args=(name,), daemon=True).start()
     # port band bo'lsa, hech narsa ishga tushirilmay to'xtaydi
     server = make_server(PORT, watcher, links, auth, os.environ.get("OFFICE_BIND") or ("0.0.0.0" if hosted else "127.0.0.1"))

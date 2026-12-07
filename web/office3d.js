@@ -1,38 +1,41 @@
-/* 3D ofisni boshqaradi: qahramonlar yurishi va ishlari, kamera, pufakchalar. */
+/* 3D ofisni boshqaradi: qahramonlar yurishi va ishlari, kamera, ism yorliqlari va pufakchalar. */
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { Character } from "./characters3d.js";
-import { buildOffice, createStage, route, STATIONS } from "./scene.js";
+import { buildOffice, createStage, route, roomCenter, FLOOR, SIGNS, STATIONS } from "./scene.js";
 import { task, IDLE } from "./tasks.js";
+import { AGENTS, BY_KEY, ROOM_BY_ID } from "./roster.js";
 
-const WORKING = ["online", "reader", "demo"];
-const NAMES = { ace: "ACE", hunter: "AGENT HUNTER" };
-const COLORS = { ace: 0x41b6ff, hunter: 0xb98cff };
+const WORKING = ["online", "reader"];
+const HOME = "boss";   // ochilganda CEO bo'limi ko'rinadi
 
 class Agent {
-  constructor(key, side, stage, onTask) {
-    this.key = key;
-    this.side = side;
+  constructor(spec, index, stage, onTask) {
+    this.key = spec.key;
+    this.spec = spec;
+    this.index = index;
     this.onTask = onTask;
-    this.character = new Character(key);
+    this.character = new Character(spec.look, index * .7);
     this.character.root.scale.setScalar(1.3);
-    this.character.root.userData.agent = key;
-    this.position = { ...STATIONS[key].sofa };
-    this.rotation = STATIONS[key].sofa.face;
+    this.character.root.userData.agent = spec.key;
+    this.position = { ...STATIONS[spec.key].desk };
+    this.rotation = 0;
     this.character.root.position.set(this.position.x, 0, this.position.z);
-    this.ring = new THREE.Mesh(new THREE.RingGeometry(.62, .74, 56), new THREE.MeshBasicMaterial({ color: COLORS[key], transparent: true, opacity: .95, side: THREE.DoubleSide, depthWrite: false }));
+    this.ring = new THREE.Mesh(new THREE.RingGeometry(.62, .76, 48), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .95, side: THREE.DoubleSide, depthWrite: false }));
     this.ring.rotation.x = -Math.PI / 2;
     this.ring.visible = false;
-    this.bubble = document.createElement("div");
-    this.bubble.className = `bubble ${key}`;
+    this.bubble = document.createElement("button");
+    this.bubble.type = "button";
+    this.bubble.className = "bubble mini";
+    this.bubble.style.setProperty("--accent", spec.color);
     this.bubble.append(document.createElement("b"), document.createElement("span"));
-    this.bubble.firstChild.textContent = NAMES[key];
+    this.bubble.firstChild.textContent = spec.name;
     stage.append(this.bubble);
     this.mode = "offline";
     this.alerts = 0;
-    this.idleIndex = 0;
-    this.pending = [];   // hozir ham davom etayotgan haqiqiy ishlar (bo'sh vaqtda ularga qaytadi)
-    this.active = null;
+    this.idleIndex = index;   // hammasi bir vaqtda bir xil ishni qilmasin
+    this.pending = [];        // hozir ham davom etayotgan haqiqiy ishlar (bo'sh vaqtda ularga qaytadi)
+    this.active = "desk";
     this.waving = 0;
     this.board = {};
     this.reset();
@@ -43,7 +46,6 @@ class Agent {
   setMode(mode) {
     if (mode === this.mode) return;
     this.mode = mode;
-    this.idleIndex = 0;
     if (!this.current?.chat) this.reset();
   }
 
@@ -73,10 +75,9 @@ class Agent {
 
   begin() {
     this.left = this.current.seconds;
-    this.path = route(this.position, STATIONS[this.key][this.current.station], this.side);
+    this.path = route(this.position, STATIONS[this.key][this.current.station]);
     this.bubble.lastChild.textContent = this.current.text;
     this.onTask(this.key, this.current.text);
-    if (this.current.onStart) this.current.onStart();
     this.fresh = false;
   }
 
@@ -84,7 +85,7 @@ class Agent {
     if (!this.current) { this.current = this.nextTask(); this.fresh = true; }
     if (this.fresh) this.begin();
     const station = STATIONS[this.key][this.current.station];
-    let step = (this.current.chat ? 6 : this.mode === "offline" ? 2.1 : 3.8) * dt;
+    let step = (this.current.chat ? 11 : 6) * dt;
     let heading = null;
     while (this.path.length && step > 0) {
       const goal = this.path[0];
@@ -107,16 +108,15 @@ class Agent {
     this.waving = Math.max(0, this.waving - dt);
     if (this.waving > 0 && !walking && !this.current.chat && !station.seat && pose !== "sleep") pose = "wave";
     /* Bo'sh turganda ba'zan tomoshabinga qarab qo'yadi. */
-    const glance = (pose === "idle" || pose === "sit" || pose === "wave") && Math.sin(t * .45 + this.side) > .2;
+    const glance = (pose === "idle" || pose === "sit" || pose === "wave") && Math.sin(t * .45 + this.index) > .2;
     const look = glance ? THREE.MathUtils.clamp(Math.atan2(Math.sin(toCamera - this.rotation), Math.cos(toCamera - this.rotation)), -.65, .65) : null;
 
     this.active = walking ? null : this.current.station;
     this.seated = !walking && Boolean(station.seat);
-    this.sleeping = !walking && pose === "sleep";
     this.character.root.position.set(this.position.x, 0, this.position.z);
     this.character.root.rotation.y = this.rotation;
     this.character.animate(dt, t, pose, this.current.prop, look);
-    this.ring.position.set(this.position.x, .06, this.position.z);
+    this.ring.position.set(this.position.x, .07, this.position.z);
     this.ring.scale.setScalar(1 + Math.sin(t * 3) * .06);
     if (!walking) {
       this.left -= dt;
@@ -126,125 +126,154 @@ class Agent {
 }
 
 export function createOffice(container, { onSelect, onTask }) {
-  const camera = new THREE.PerspectiveCamera(35, 16 / 9, .5, 200);
+  const camera = new THREE.PerspectiveCamera(35, 16 / 9, .5, 700);
   const scene = new THREE.Scene();
   const view = createStage(container, scene, camera);
   const world = buildOffice(scene);
-  const agents = { ace: new Agent("ace", -1, container, onTask), hunter: new Agent("hunter", 1, container, onTask) };
-  for (const agent of Object.values(agents)) scene.add(agent.character.root, agent.ring);
+  const agents = Object.fromEntries(AGENTS.map((spec, i) => [spec.key, new Agent(spec, i, container, onTask)]));
+  const everyone = Object.values(agents);
+  for (const agent of everyone) scene.add(agent.character.root, agent.ring);
 
   const controls = new OrbitControls(camera, view.canvas);
   controls.enableDamping = true;
-  controls.enablePan = false;
+  controls.screenSpacePanning = false;     // o'ng tugma (telefonda ikki barmoq) bilan ofis bo'ylab siljish
   controls.minAzimuthAngle = -.75; controls.maxAzimuthAngle = .75;
-  controls.minPolarAngle = .42; controls.maxPolarAngle = 1.36;
-  controls.minDistance = 6; controls.maxDistance = 90;
+  controls.minPolarAngle = .95; controls.maxPolarAngle = 1.47;   // tepadan qaralmaydi
+  controls.minDistance = 8; controls.maxDistance = 260;
 
   /* ---------- kamera ---------- */
-  let selected = "ace";
-  let preset = "all";
+  let selected = "ceo";
+  let preset = HOME;
   let goal = null;
   let followTime = 0;               // kuzatishda joriy agent qancha ko'rsatildi
-  const FOLLOW_SECONDS = 9;
+  const FOLLOW_SECONDS = 8;
   let cameraListener = () => {};
-  /* Baland (tor) oynada kamera tepadan qaraydi: pol ko'proq ko'rinib, kadr to'ladi. */
-  const direction = () => new THREE.Vector3(0, .52 + THREE.MathUtils.clamp(1.75 - camera.aspect, 0, .8) * .55, .85).normalize();
-  const fit = (halfWidth, least, extra) => Math.max(least, halfWidth / (Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect) + extra);
+  /* Kamera pastroqdan, xuddi ofis ichiga kirib qaragandek: gorizontdan taxminan 24 daraja. */
+  const direction = (height = .45) => new THREE.Vector3(0, height, 1).normalize();
+  const fit = (halfWidth, least) => Math.max(least, halfWidth / (Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect));
 
   function shot(name) {
     if (name === "follow") {
       const p = agents[selected].position;
-      const target = new THREE.Vector3(p.x, 1.6, p.z);
-      return { target, position: target.clone().addScaledVector(direction(), fit(3.2, 9.5, 3)) };
+      const target = new THREE.Vector3(p.x, 1.9, p.z);
+      return { target, position: target.clone().addScaledVector(direction(.4), fit(5.5, 17)) };
     }
-    if (name === "ace" || name === "hunter") {
-      const target = new THREE.Vector3(name === "ace" ? -6.2 : 6.2, 2.45, -1.8);
-      return { target, position: target.clone().addScaledVector(direction(), fit(6.8, 18, 3)) };
+    if (ROOM_BY_ID[name]) {
+      const center = roomCenter(name);
+      const target = new THREE.Vector3(center.x, 1.6, center.z - .8);
+      return { target, position: target.clone().addScaledVector(direction(), fit(12.6, 30)) };
     }
-    const target = new THREE.Vector3(0, 1.65, -.4);
-    return { target, position: target.clone().addScaledVector(direction(), fit(12.3, 23, 2.5)) };
+    /* umumiy: butun zal kengligi bo'yicha sig'adi */
+    const target = new THREE.Vector3(0, 0, FLOOR.centerZ + 2);
+    return { target, position: target.clone().addScaledVector(direction(.5), fit(FLOOR.halfWidth + 3, 60)) };
   }
   function setCamera(name, instant) {
     preset = name;
     goal = shot(name);
+    container.classList.toggle("near", name !== "all");
     if (instant) { camera.position.copy(goal.position); controls.target.copy(goal.target); controls.update(); goal = null; }
     cameraListener(name, selected);
   }
-  /* «Kuzatish» ikkala agentni navbatma-navbat ko'rsatadi; tugma qayta bosilsa, darrov ikkinchisiga o'tadi. */
-  function followOther() {
-    select(selected === "ace" ? "hunter" : "ace", false);
+  /* «Kuzatish» agentlarni navbatma-navbat ko'rsatadi; tugma qayta bosilsa, darrov keyingisiga o'tadi. */
+  function followNext() {
+    select(AGENTS[(agents[selected].index + 1) % AGENTS.length].key, false);
   }
   function chooseCamera(name) {
     if (name === "follow") {
-      if (preset === "follow") followOther();
+      if (preset === "follow") followNext();
       followTime = 0;
     }
     setCamera(name);
   }
-  controls.addEventListener("start", () => { goal = null; preset = "free"; cameraListener("free", selected); });
+  controls.addEventListener("start", () => { goal = null; preset = "free"; container.classList.add("near"); cameraListener("free", selected); });
   view.canvas.addEventListener("dblclick", () => setCamera("all"));
 
   let size = "";
   function resize() {
     const w = container.clientWidth, h = container.clientHeight;
     if (!w || !h || size === `${w}x${h}`) return;
-    const first = !size;
     size = `${w}x${h}`;
     view.resize(w, h);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
-    setCamera(preset === "free" ? "all" : preset, first || true);
+    setCamera(preset === "free" ? HOME : preset, true);
   }
   new ResizeObserver(resize).observe(container);
 
   function select(key, wave = true) {
     selected = key;
     followTime = 0;
-    for (const agent of Object.values(agents)) agent.ring.visible = agent.key === key;
+    for (const agent of everyone) agent.ring.visible = agent.key === key;
     if (wave) agents[key].waving = 1.8;
     if (preset === "follow") cameraListener("follow", key);
   }
-  select("ace", false);
+  select("ceo", false);
 
-  /* Qahramon yoki uning pufagi bosilsa, o'sha agent tanlanadi. */
+  /* Qahramon yoki uning yorlig'i bosilsa, o'sha agent tanlanadi. */
   const ray = new THREE.Raycaster();
   let pressed = null;
   view.canvas.addEventListener("pointerdown", (event) => { pressed = [event.clientX, event.clientY]; });
   view.canvas.addEventListener("pointerup", (event) => {
-    if (!pressed || Math.hypot(event.clientX - pressed[0], event.clientY - pressed[1]) > 5) return;
+    if (!pressed || event.button !== 0 || Math.hypot(event.clientX - pressed[0], event.clientY - pressed[1]) > 5) return;
     const box = view.canvas.getBoundingClientRect();
     ray.setFromCamera(new THREE.Vector2((event.clientX - box.x) / box.width * 2 - 1, -(event.clientY - box.y) / box.height * 2 + 1), camera);
-    let hit = ray.intersectObjects(Object.values(agents).map((a) => a.character.root), true)[0]?.object;
+    let hit = ray.intersectObjects(everyone.map((a) => a.character.root), true)[0]?.object;
     while (hit && !hit.userData.agent) hit = hit.parent;
     if (hit) onSelect(hit.userData.agent);
   });
-  for (const agent of Object.values(agents)) agent.bubble.addEventListener("click", () => onSelect(agent.key));
+  for (const agent of everyone) agent.bubble.addEventListener("click", () => onSelect(agent.key));
 
+  /* Bo'lim nomlari: sahifa ustidagi oddiy matn, shuning uchun har qanday masofada tiniq. */
+  const signs = SIGNS.map((spec) => {
+    const el = document.createElement("button");
+    el.type = "button";
+    el.className = "sign";
+    el.textContent = spec.name;
+    el.style.setProperty("--accent", spec.color);
+    el.addEventListener("click", () => setCamera(spec.id));
+    container.append(el);
+    return { ...spec, el };
+  });
+  function placeSigns() {
+    const w = container.clientWidth, h = container.clientHeight;
+    for (const sign of signs) {
+      point.set(sign.x, sign.y, sign.z).project(camera);
+      sign.el.hidden = point.z > 1 || Math.abs(point.x) > 1 || Math.abs(point.y) > .98;
+      if (sign.el.hidden) continue;
+      const x = Math.min(Math.max((point.x + 1) / 2 * w - sign.el.offsetWidth / 2, 4), w - sign.el.offsetWidth - 4);
+      const y = Math.min(Math.max((1 - point.y) / 2 * h - sign.el.offsetHeight / 2, 4), h - sign.el.offsetHeight - 4);
+      sign.el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+    }
+  }
+
+  /* Tartib uchun to'liq pufak faqat tanlangan yoki suhbatdagi agentda; qolganlarida ism yorlig'i. */
   const point = new THREE.Vector3();
   function placeBubbles() {
     const w = container.clientWidth, h = container.clientHeight;
-    const placed = [{ x: 0, y: 0, width: Math.min(w, 400), height: 48 }];   // kamera tugmalari
-    for (const agent of Object.values(agents)) {
-      point.set(agent.position.x, agent.sleeping || agent.seated ? 3.35 : 3.8, agent.position.z).project(camera);
+    const placed = [{ x: 0, y: 0, width: Math.min(w, 560), height: 50 }];   // kamera tugmalari
+    const order = [...everyone].sort((a, b) => (b.key === selected) - (a.key === selected) || a.position.z - b.position.z);
+    for (const agent of order) {
+      point.set(agent.position.x, agent.seated ? 3.2 : 3.7, agent.position.z).project(camera);
       const el = agent.bubble;
-      el.hidden = point.z > 1 || Math.abs(point.x) > 1.15;
+      el.hidden = point.z > 1 || Math.abs(point.x) > 1.05 || Math.abs(point.y) > 1.15;
       if (el.hidden) continue;
+      el.classList.toggle("mini", !(agent.current?.chat || (agent.key === selected && preset !== "all")));
+      el.classList.toggle("alert", agent.alerts > 0);
       const width = el.offsetWidth, height = el.offsetHeight;
       const anchor = (point.x + 1) / 2 * w;
-      const x = Math.min(Math.max(anchor - width / 2, 6), w - width - 6);
-      let y = Math.min(Math.max((1 - point.y) / 2 * h - height - 12, 6), h - height - 12);
+      const x = Math.min(Math.max(anchor - width / 2, 4), w - width - 4);
+      let y = Math.min(Math.max((1 - point.y) / 2 * h - height - 8, 4), h - height - 4);
       for (const o of placed) {
-        if (x < o.x + o.width && x + width > o.x && y < o.y + o.height && y + height > o.y) y = o.y + o.height + 8;
+        if (x < o.x + o.width && x + width > o.x && y < o.y + o.height && y + height > o.y) y = o.y + o.height + 4;
       }
       placed.push({ x, y, width, height });
-      el.style.transform = `translate(${x}px, ${y}px)`;
-      el.style.setProperty("--tail", `${Math.min(Math.max(anchor - x, 18), width - 18)}px`);
+      el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+      el.style.setProperty("--tail", `${Math.min(Math.max(anchor - x, 14), width - 14)}px`);
     }
   }
 
   /* ---------- asosiy sikl ---------- */
   let visible = true;
-  let demo = false;
   const clock = new Intl.DateTimeFormat("ru-RU", { timeZone: "Asia/Tashkent", hour: "2-digit", minute: "2-digit", second: "2-digit" });
   let previous = performance.now();
   view.renderer.setAnimationLoop((time) => {
@@ -252,13 +281,16 @@ export function createOffice(container, { onSelect, onTask }) {
     previous = time;
     const t = time / 1000;
     resize();
-    for (const agent of Object.values(agents)) agent.update(dt, t, camera);
+    for (const agent of everyone) agent.update(dt, t, camera);
     if (!visible) return;
-    const state = (a) => ({ ...a.board, active: a.active, online: WORKING.includes(a.mode), mode: a.mode, alerts: a.alerts });
-    world.update(t, { ace: state(agents.ace), hunter: state(agents.hunter), clock: clock.format(new Date()), demo });
+    const state = {};
+    for (const a of everyone) state[a.key] = { ...a.board, active: a.active, online: WORKING.includes(a.mode), mode: a.mode, alerts: a.alerts };
+    /* Orqa qatorga yaqindan qaralsa, old qatorning baland ekranlari yashiriladi. */
+    const cutaway = preset !== "all" && controls.target.z < -3 && camera.position.distanceTo(controls.target) < 70;
+    world.update(t, { agents: state, clock: clock.format(new Date()), cutaway });
     if (preset === "follow") {
       followTime += dt;
-      if (followTime >= FOLLOW_SECONDS && !agents[selected].current?.chat) followOther();
+      if (followTime >= FOLLOW_SECONDS && !agents[selected].current?.chat) followNext();
       goal = shot("follow");
     }
     if (goal) {
@@ -269,27 +301,28 @@ export function createOffice(container, { onSelect, onTask }) {
     }
     controls.update();
     view.render();
+    placeSigns();
     placeBubbles();
   });
 
   return {
-    update(key, { mode, alerts, pending, fresh, board, restart }) {
+    update(key, { mode, alerts, pending, fresh, board }) {
       const agent = agents[key];
       agent.setMode(mode);
-      if (restart) agent.reset();
       Object.assign(agent, { alerts, pending, board });
       agent.push(fresh);
     },
-    push: (key, tasks) => agents[key].push(tasks),
     talk: (key, phase, text) => { select(key, false); agents[key].talk(phase, text); },
     release: (key) => agents[key].release(),
     select,
+    /* ro'yxatdan tanlanganda kamera agent xonasiga boradi */
+    focus: (key) => { select(key); setCamera(BY_KEY[key].room); },
     camera: (name) => chooseCamera(name),
     onCamera: (listener) => { cameraListener = listener; },
     setVisible(value) {
       visible = value;
-      for (const agent of Object.values(agents)) agent.bubble.style.display = value ? "" : "none";
+      for (const agent of everyone) agent.bubble.style.display = value ? "" : "none";
+      for (const sign of signs) sign.el.style.display = value ? "" : "none";
     },
-    setDemo: (value) => { demo = value; },
   };
 }

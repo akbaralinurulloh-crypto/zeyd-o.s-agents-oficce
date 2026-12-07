@@ -1,7 +1,11 @@
 /* Agentlar bilan suhbat. Javoblar faqat ulangan haqiqiy agentdan keladi. */
-const NAMES = { ace: "Ace", hunter: "Agent Hunter" };
+import { AGENTS, BY_KEY, MUHTASHAM } from "./roster.js";
+
+const KEYS = AGENTS.map((a) => a.key);
+const REPORT_CHIPS = [["Holat", "holat"], ["Faoliyat", "faoliyat"], ["E'tibor", "e'tibor"]];
 
 const CHIPS = {
+  ...Object.fromEntries(MUHTASHAM.map((key) => [key, REPORT_CHIPS])),
   ace: [["Holat", "holat"], ["Reyslar", "reyslar"], ["Hisobot", "hisobot"], ["Komissiya", "komissiya"],
     ["Arizalar", "arizalar"], ["Tekshir", "tekshir"]],
   hunter: [["Holat", "/status"], ["Hisobot", "/report"], ["Oxirgi postlar", "/last 10"], ["Manbalar", "/sources"],
@@ -25,19 +29,30 @@ function stored(key) {
   try { return JSON.parse(sessionStorage.getItem(key)) || []; } catch { return []; }
 }
 
-export function createChat({ onAsk, onReply, onSelect }) {
+export function createChat({ avatar, onAsk, onReply, onSelect }) {
   const panel = document.getElementById("chat");
-  const tabs = [...panel.querySelectorAll("[data-tab]")];
+  const tabs = AGENTS.map((agent) => {
+    const tab = element("button");
+    tab.type = "button";
+    tab.dataset.tab = agent.key;
+    tab.title = agent.name;
+    tab.setAttribute("role", "tab");
+    tab.setAttribute("aria-label", agent.name);
+    tab.append(avatar(agent.key));
+    return tab;
+  });
+  panel.querySelector(".tabs").replaceChildren(...tabs);
+  const title = panel.querySelector(".chat-title");
   const log = panel.querySelector(".messages");
   const chips = panel.querySelector(".chips");
   const note = panel.querySelector(".note");
   const form = panel.querySelector("form");
   const input = form.querySelector("input");
   const send = form.querySelector("button");
-  const history = { ace: stored("chat2-ace"), hunter: stored("chat2-hunter") };
-  const busy = { ace: false, hunter: false };
-  const access = { ace: { ok: false, why: "Tekshirilyapti…" }, hunter: { ok: false, why: "Tekshirilyapti…" } };
-  let current = "ace";
+  const history = Object.fromEntries(KEYS.map((key) => [key, stored(`chat2-${key}`)]));
+  const busy = Object.fromEntries(KEYS.map((key) => [key, false]));
+  const access = Object.fromEntries(KEYS.map((key) => [key, { ok: false, why: "Tekshirilyapti…" }]));
+  let current = "ceo";
 
   function save(agent) {
     history[agent] = history[agent].slice(-40);
@@ -46,6 +61,8 @@ export function createChat({ onAsk, onReply, onSelect }) {
 
   function render() {
     panel.dataset.agent = current;
+    panel.style.setProperty("--accent", BY_KEY[current].color);
+    title.replaceChildren(element("b", "", BY_KEY[current].name), element("span", "", BY_KEY[current].role));
     for (const tab of tabs) tab.setAttribute("aria-selected", String(tab.dataset.tab === current));
     const rows = history[current].map((message, index) => {
       const row = element("div", `message ${message.from}`);
@@ -63,7 +80,7 @@ export function createChat({ onAsk, onReply, onSelect }) {
       }
       return row;
     });
-    if (!rows.length) rows.push(element("div", "empty", `${NAMES[current]} bilan suhbat. Pastdagi tugmalardan birini bosing yoki yozing.`));
+    if (!rows.length) rows.push(element("div", "empty", `${BY_KEY[current].name} bilan suhbat. Pastdagi tugmalardan birini bosing yoki yozing.`));
     if (busy[current]) rows.push(element("div", "message agent typing", "yozyapti…"));
     log.replaceChildren(...rows);
     log.scrollTop = log.scrollHeight;
@@ -76,7 +93,7 @@ export function createChat({ onAsk, onReply, onSelect }) {
     note.hidden = ok;
     note.textContent = why;
     input.disabled = send.disabled = locked;
-    input.placeholder = ok ? `${NAMES[current]}ga yozing…` : "Suhbat uchun agent ulangan bo'lishi kerak";
+    input.placeholder = ok ? `${BY_KEY[current].name}ga yozing…` : "Suhbat uchun agent ulangan bo'lishi kerak";
     chips.replaceChildren(...CHIPS[current].map(([label, text]) => {
       const button = element("button", "", label);
       button.type = "button";

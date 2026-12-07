@@ -1,6 +1,7 @@
-/* Ikki 3D qahramon: Ace (ko'k kapyushonli yordamchi) va Agent Hunter (quloqchinli, ochiq yuzli kontent izlovchi). */
+/* Ofisning 3D qahramonlari. Ko'rinish (kiyim, soch, jihoz) roster.js dagi `look` dan olinadi. */
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
 export const mat = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: .72, ...extra });
 export const glow = (color, power = 1.2) => mat(color, { emissive: color, emissiveIntensity: power });
@@ -37,11 +38,6 @@ function lathe(parent, profile, material, y, depth) {
 const fabric = (color) => new THREE.MeshPhysicalMaterial({ color, roughness: .86, sheen: .6, sheenRoughness: .7, sheenColor: 0x8899cc });
 const skinMaterial = (color) => new THREE.MeshPhysicalMaterial({ color, roughness: .6, sheen: .35, sheenColor: 0xff9a7a, clearcoat: .08 });
 
-const LOOKS = {
-  ace: { top: 0x2f8fe6, topDark: 0x1f6cc0, pants: 0x1f2e57, shoe: 0xf4f8ff, accent: 0x41b6ff, skin: 0xefb487, hair: 0x15172a, eye: 0x1c58b0 },
-  hunter: { top: 0x7550d6, topDark: 0x573aa8, pants: 0x31517d, shoe: 0xff9a36, accent: 0x43e8ff, skin: 0xdd9d72, hair: 0x66391f, eye: 0x2d7552 },
-};
-
 /* [x, y, z, radius, scaleX, scaleY, scaleZ] — bosh markaziga nisbatan soch tutamlari. */
 const HAIR = {
   ace: [[-.2, .27, .17, .13, 1.1, .7, 1], [-.07, .34, .22, .14, 1.15, .75, 1], [.09, .37, .21, .155, 1.1, .8, 1], [.22, .3, .16, .12, 1, .75, 1],
@@ -51,8 +47,11 @@ const HAIR = {
     [0, .35, .03, .22, 1.3, .55, 1.15], [-.2, .25, -.08, .18, 1, .9, 1.1], [.2, .25, -.08, .18, 1, .9, 1.1], [0, .13, -.21, .25, 1.2, 1.15, .85],
     [-.29, .06, -.1, .13, .7, 1.4, 1], [.29, .06, -.1, .13, .7, 1.4, 1]],
 };
+HAIR.short = HAIR.ace.slice(0, 8);
+HAIR.bob = [...HAIR.hunter, [-.31, -.14, -.08, .15, .7, 1.5, 1], [.31, -.14, -.08, .15, .7, 1.5, 1], [0, -.13, -.23, .25, 1.35, 1.1, .75]];
+HAIR.bun = [...HAIR.hunter, [0, .43, -.2, .17, 1, .95, 1]];
 
-function buildHead(head, kind, look) {
+function buildHead(head, look) {
   const skin = skinMaterial(look.skin);
   const hair = new THREE.MeshPhysicalMaterial({ color: look.hair, roughness: .55, sheen: .5, sheenColor: 0x7a6a8a });
   const center = group(head, 0, .35, 0);
@@ -86,20 +85,20 @@ function buildHead(head, kind, look) {
 
   const cap = add(center, new THREE.SphereGeometry(.378, 40, 24, 0, Math.PI * 2, 0, Math.PI * .5), hair, 0, .012, -.012);
   cap.rotation.x = -.55;
-  for (const [x, y, z, r, sx, sy, sz] of HAIR[kind]) ball(center, r, hair, x, y, z).scale.set(sx, sy, sz);
+  for (const [x, y, z, r, sx, sy, sz] of HAIR[look.style]) ball(center, r, hair, x, y, z).scale.set(sx, sy, sz);
   /* peshonadan yonga taralgan tutamlar */
-  const sweep = kind === "ace" ? 1 : -1;
+  const sweep = look.style === "ace" || look.style === "short" ? 1 : -1;
   for (let i = 0; i < 5; i++) {
     const curve = new THREE.CatmullRomCurve3([
       new THREE.Vector3(sweep * (-.24 + i * .07), .24 + i * .012, .22 - i * .012),
-      new THREE.Vector3(sweep * (-.08 + i * .065), .4 + (kind === "ace" ? .06 : .01) - i * .008, .24 - i * .03),
+      new THREE.Vector3(sweep * (-.08 + i * .065), .4 + (look.style === "ace" ? .06 : .01) - i * .008, .24 - i * .03),
       new THREE.Vector3(sweep * (.12 + i * .045), .33 - i * .008, .16 - i * .05),
     ]);
     add(center, new THREE.TubeGeometry(curve, 20, .045 - i * .003, 10), hair);
     ball(center, .045 - i * .003, hair, ...curve.getPoint(1).toArray());
   }
 
-  if (kind === "ace") {
+  if (look.gear === "visor") {
     const lens = new THREE.MeshPhysicalMaterial({ color: 0x8edcff, transparent: true, opacity: .28, roughness: .03, metalness: .1, clearcoat: 1, emissive: 0x1a6fb8, emissiveIntensity: .35 });
     const rim = mat(0x2f8fe0, { metalness: .6, roughness: .25, emissive: 0x1763a8, emissiveIntensity: .5 });
     for (const side of [-1, 1]) {
@@ -112,7 +111,14 @@ function buildHead(head, kind, look) {
     box(center, .05, .022, .04, rim, 0, .085, .4);
     ball(center, .048, mat(0xffffff, { roughness: .2 }), .395, -.06, .035);
     capsule(center, .018, .1, mat(0xffffff, { roughness: .2 }), .4, -.14, .055);
-  } else {
+  } else if (look.gear === "glasses") {
+    const rim = mat(0x20253f, { metalness: .6, roughness: .3 });
+    for (const side of [-1, 1]) {
+      torus(center, .088, .011, rim, side * .128, .028, .395);
+      box(center, .02, .02, .38, rim, side * .33, .05, .215);
+    }
+    box(center, .07, .016, .02, rim, 0, .05, .4);
+  } else if (look.gear === "headset") {
     const shell = mat(0x222743, { metalness: .5, roughness: .3 });
     torus(center, .43, .03, shell, 0, .02, -.03, Math.PI);
     torus(center, .43, .012, glow(0x43e8ff, .8), 0, .02, .006, Math.PI);
@@ -127,14 +133,14 @@ function buildHead(head, kind, look) {
   return { eyes, smile, mouth };
 }
 
-function buildHand(elbow, look, side, kind) {
+function buildHand(elbow, look, side) {
   const skin = skinMaterial(look.skin);
   const hand = group(elbow, 0, -.325, 0);
   box(hand, .13, .12, .085, skin, 0, -.02, 0, .04);
   for (let i = 0; i < 3; i++) capsule(hand, .022, .06, skin, -.043 + i * .043, -.11, .006);
   capsule(hand, .027, .05, skin, -side * .08, -.04, .02).rotation.z = -side * .7;
   torus(elbow, .088, .022, fabric(look.topDark), 0, -.25, 0).rotation.x = Math.PI / 2;
-  if (kind === "hunter" && side < 0) {
+  if (look.watch && side < 0) {
     torus(elbow, .092, .016, mat(0x14182c), 0, -.29, 0).rotation.x = Math.PI / 2;
     box(elbow, .07, .06, .03, glow(0x43e8ff, 1), 0, -.29, .1, .012);
   }
@@ -158,10 +164,35 @@ function addContactShadow(parent) {
   parent.add(plane);
 }
 
+/* Bir xil ko'rinishdagi qismlarni bitta shaklga birlashtiradi: 11 qahramon brauzerni sekinlashtirmaydi. */
+function compact(node, keep) {
+  const bins = new Map();
+  for (const child of [...node.children]) {
+    if (child.children.length) { compact(child, keep); continue; }
+    if (!child.isMesh || keep.has(child) || child.material.map) continue;
+    const m = child.material;
+    const key = [m.type, m.color.getHex(), m.emissive?.getHex(), m.emissiveIntensity, m.roughness, m.metalness, m.opacity, m.sheen].join();
+    if (!bins.has(key)) bins.set(key, []);
+    bins.get(key).push(child);
+  }
+  for (const meshes of bins.values()) {
+    if (meshes.length < 2) continue;
+    const parts = meshes.map((mesh) => {
+      mesh.updateMatrix();
+      const g = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
+      return g.applyMatrix4(mesh.matrix);
+    });
+    const merged = mergeGeometries(parts, false);
+    if (!merged) continue;
+    node.add(new THREE.Mesh(merged, meshes[0].material));
+    node.remove(...meshes);
+  }
+}
+
 export class Character {
-  constructor(kind) {
-    const look = LOOKS[kind];
-    this.kind = kind;
+  constructor(look, phase = 0) {
+    this.look = look;
+    this.phase = phase;
     this.root = new THREE.Group();
     this.body = group(this.root);
     const top = fabric(look.top), dark = fabric(look.topDark), pants = fabric(look.pants);
@@ -174,7 +205,7 @@ export class Character {
       capsule(knee, .112, .25, pants, 0, -.19, 0);
       torus(knee, .11, .022, pants, 0, -.33, 0).rotation.x = Math.PI / 2;
       box(knee, .25, .15, .4, mat(look.shoe, { roughness: .35 }), 0, -.415, .065, .075);
-      box(knee, .27, .06, .43, mat(kind === "ace" ? 0x41b6ff : 0xf6f3ff, { roughness: .5 }), 0, -.49, .07, .028);
+      box(knee, .27, .06, .43, mat(look.sole, { roughness: .5 }), 0, -.49, .07, .028);
       for (const z of [.1, .17]) box(knee, .12, .012, .022, mat(0x2a3050), 0, -.338, z, .005);
       return { hip, knee };
     });
@@ -184,7 +215,7 @@ export class Character {
     torus(this.body, .288, .03, dark, 0, 1.04, 0).rotation.x = Math.PI / 2;
     this.body.children.at(-1).scale.y = .75;
 
-    if (kind === "ace") {
+    if (look.wear === "hoodie") {
       const hood = torus(this.body, .235, .105, dark, 0, 1.72, -.095);
       hood.rotation.x = Math.PI / 2 - .38;
       ball(this.body, .21, dark, 0, 1.58, -.2).scale.set(1.15, .9, .7);
@@ -193,8 +224,11 @@ export class Character {
         capsule(this.body, .011, .24, mat(0xeef6ff), side * .085, 1.52, .285).rotation.set(-.12, 0, side * .05);
         cyl(this.body, .022, .022, .06, mat(0xd7e8ff, { metalness: .7, roughness: .3 }), side * .092, 1.36, .295);
       }
-      const plane = add(this.body, new THREE.ConeGeometry(.045, .11, 3), glow(0xffffff, .4), .17, 1.56, .262);
-      plane.rotation.z = -.9;
+      if (look.pin) add(this.body, new THREE.ConeGeometry(.045, .11, 3), glow(0xffffff, .4), .17, 1.56, .262).rotation.z = -.9;
+    } else if (look.wear === "sweater") {
+      torus(this.body, .17, .035, dark, 0, 1.75, 0).rotation.x = Math.PI / 2;
+      box(this.body, .3, .05, .04, dark, 0, 1.45, .262, .015);
+      cyl(this.body, .05, .05, .02, glow(look.accent, .5), .17, 1.56, .262).rotation.x = Math.PI / 2;
     } else {
       box(this.body, .21, .55, .05, fabric(0xf4f1ff), 0, 1.4, .235, .02).rotation.x = -.06;
       for (const side of [-1, 1]) {
@@ -206,6 +240,7 @@ export class Character {
       box(this.body, .09, .06, .02, mat(0xffc844, { metalness: .8, roughness: .25 }), 0, 1.04, .212, .012);
       cyl(this.body, .068, .068, .025, mat(0xffc844, { metalness: .8, roughness: .22 }), .23, 1.49, .27).rotation.x = Math.PI / 2;
       torus(this.body, .035, .01, mat(0xb03a2e), .23, 1.49, .288);
+      if (look.tie) box(this.body, .075, .42, .02, mat(look.tie, { roughness: .4 }), 0, 1.47, .272, .008).rotation.x = -.06;
     }
     cyl(this.body, .105, .12, .17, skinMaterial(look.skin), 0, 1.79, 0);
 
@@ -216,16 +251,18 @@ export class Character {
       const elbow = group(shoulder, 0, -.35, 0);
       ball(elbow, .1, top, 0, 0, 0);
       capsule(elbow, .092, .17, top, 0, -.12, 0);
-      buildHand(elbow, look, side, kind);
-      if (kind === "ace") box(shoulder, .025, .2, .09, dark, side * .102, -.2, 0, .01);
+      buildHand(elbow, look, side);
+      if (look.wear === "hoodie") box(shoulder, .025, .2, .09, dark, side * .102, -.2, 0, .01);
       return { shoulder, elbow };
     });
 
     addContactShadow(this.root);
     this.head = group(this.body, 0, 1.78, 0);
-    this.face = buildHead(this.head, kind, look);
+    this.face = buildHead(this.head, look);
     this.props = this.buildProps();
     this.angles = new Float32Array(15);
+    compact(this.root, new Set([this.face.smile]));
+    this.root.traverse((o) => { o.castShadow = false; });   // soya o'rniga oyoq ostidagi yumshoq dog'
   }
 
   buildProps() {
@@ -317,7 +354,7 @@ export class Character {
     this.body.position.y = c[12];
     this.body.rotation.x = c[14];
 
-    const closed = pose === "sleep" || (t + (this.kind === "ace" ? 0 : 1.7)) % 3.8 < .13;
+    const closed = pose === "sleep" || (t + this.phase) % 3.8 < .13;
     for (const eye of this.face.eyes) eye.scale.y = closed ? .1 : 1;
     const talking = pose === "talk";
     this.face.mouth.visible = talking || pose === "cheer" || pose === "wave";
@@ -333,4 +370,36 @@ export class Character {
       }
     }
   }
+}
+
+/* Suhbat va ro'yxat uchun kichik portretlar: har bir qahramonning boshi bir marta suratga olinadi. */
+export function portraits(agents, size = 128) {
+  const result = {};
+  let renderer;
+  try {
+    renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+  } catch {
+    return result;
+  }
+  renderer.setSize(size, size, false);
+  const scene = new THREE.Scene();
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x4a4a6a, 2.4));
+  const sun = new THREE.DirectionalLight(0xfff0dd, 1.8);
+  sun.position.set(2, 4, 5);
+  scene.add(sun);
+  const camera = new THREE.PerspectiveCamera(28, 1, .1, 20);
+  camera.position.set(.35, 2.2, 2.7);
+  camera.lookAt(0, 2.04, 0);
+  for (const agent of agents) {
+    const character = new Character(agent.look);
+    character.animate(1, 0, "idle");
+    scene.add(character.root);
+    scene.background = new THREE.Color(agent.color).multiplyScalar(.28);
+    renderer.render(scene, camera);
+    result[agent.key] = renderer.domElement.toDataURL("image/png");
+    scene.remove(character.root);
+  }
+  renderer.dispose();
+  renderer.forceContextLoss();
+  return result;
 }

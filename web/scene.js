@@ -1,104 +1,118 @@
-/* Bitta umumiy 3D ofis: chapda Ace hududi, o'ngda Agent Hunter hududi, o'rtada yo'lak va umumiy dam olish burchagi.
-   Devor ekranlari va yozuvlar haqiqiy ma'lumotni ko'rsatadi: reyslar, manba kanallar, bugungi sonlar. */
+/* Open space ofis: to'siqsiz keng zal, ikki qatorda oltita bo'lim. Har juft agentga 24×15 joy.
+   Joylashuv roster.js dan hisoblanadi. Agent ekranlari faqat haqiqiy ma'lumotni ko'rsatadi;
+   bezak plakatlarida son yozilmaydi. */
 import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
-import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
-import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
-import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
-import { mat, glow, add, box, ball, cyl } from "./characters3d.js";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { add, box, ball, cyl } from "./characters3d.js";
+import { AGENTS, BY_KEY, ROOMS, ROOM_BY_ID } from "./roster.js";
 
-const BLUE = "#41b6ff";
-const VIOLET = "#b98cff";
-const GREEN = "#58f0a6";
-const WALL_Z = -7.5;
-const CORRIDOR = -3;
+/* ---------- o'lchamlar va joylar ---------- */
+const ROOM_W = 24;
+const ROOM_D = 15;
+const HALL = 2.5;                       // yo'lakning yarim kengligi
+const HALF_W = ROOM_W * 1.5;
+const BACK_Z = -HALL - ROOM_D;
+const FRONT_Z = HALL + ROOM_D;
+const DESK_LINE = 7.1;                  // bo'lim ichida stol turgan chiziq (bo'limning orqa chetidan)
+const SIDE = 6;                         // agent yarmining markazi (bo'lim markazidan)
 
-/* face — qahramonning burilish burchagi (0 = tomoshabinga qaraydi); arm — qaysi qo'l bilan ko'rsatadi; seat — o'tirib ishlaydi. */
-export const STATIONS = {
-  ace: {
-    flights: { x: -7.45, z: -5.9, face: -.55, arm: "L" },
-    admin: { x: -2.2, z: -5.9, face: -.55, arm: "L" },
-    scanner: { x: -8.5, z: -.45, face: 0, arm: "R" },
-    desk: { x: -4.4, z: -.4, face: 0, arm: "R", seat: true },
-    sheets: { x: -9.45, z: -3.3, face: -1.05, arm: "L" },
-    sofa: { x: -6.2, z: 5.45, face: .15, arm: "R" },
-    coffee: { x: -1.05, z: 4.7, face: 1.05, arm: "R" },
-    middle: { x: -2.2, z: 2.9, face: .2, arm: "R" },
-    chat: { x: -2.9, z: 3.2, face: 0, arm: "R" },
-  },
-  hunter: {
-    radar: { x: 2.2, z: -5.9, face: .55, arm: "R" },
-    ai: { x: 7.7, z: -5.6, face: .55, arm: "R" },
-    desk: { x: 4.4, z: -.4, face: 0, arm: "R", seat: true },
-    publish: { x: 8.9, z: -2, face: .8, arm: "R" },
-    trash: { x: 7.7, z: 1.25, face: .75, arm: "R" },
-    sofa: { x: 6.2, z: 5.45, face: -.15, arm: "L" },
-    coffee: { x: 1.05, z: 4.7, face: -1.05, arm: "L" },
-    middle: { x: 2.2, z: 2.9, face: -.2, arm: "R" },
-    chat: { x: 2.9, z: 3.2, face: 0, arm: "R" },
-  },
-};
-const WORK_SPOTS = ["flights", "admin", "scanner", "desk", "sheets", "radar", "ai", "publish", "trash"];
+export const roomX = (room) => (room.col - 1) * ROOM_W;
+const roomZ = (room) => (room.row ? HALL : BACK_Z);
+const doorZ = (room) => (room.row ? HALL : -HALL);
+export const roomCenter = (id) => ({ x: roomX(ROOM_BY_ID[id]), z: roomZ(ROOM_BY_ID[id]) + ROOM_D / 2 });
+export const FLOOR = { halfWidth: HALF_W + .6, centerZ: 0 };
+/* Bo'lim nomlari sahifa ustida oddiy matn bilan yoziladi: har qanday masofada tiniq. */
+export const SIGNS = ROOMS.map((room) => ({
+  id: room.id, name: room.name, color: room.color, x: roomX(room), y: room.row ? .1 : 8.1, z: room.row ? FRONT_Z + .9 : BACK_Z,
+}));
 
-/* Jihozlarni aylanib o'tadigan yo'l: orqadagi yo'lak va o'rtadagi o'tish joyi. */
-export function route(from, to, side) {
-  const front = (p) => p.z > 2.5;
-  const lane = side * .95;
+/* face — burilish burchagi (0 = tomoshabinga qaraydi); arm — qaysi qo'l bilan ko'rsatadi; seat — o'tirib ishlaydi. */
+function stationsFor(agent) {
+  const room = ROOM_BY_ID[agent.room];
+  const x = roomX(room), z = roomZ(room), s = agent.side, o = x + s * SIDE;
+  const arm = s > 0 ? "R" : "L";
+  const spots = {
+    board: { x: o - s * 4.1, z: z + 2.3, face: s * .75, arm },
+    desk: { x: o, z: z + 6, face: 0, arm: "R", seat: true },
+    tool: { x: o + s * 2.3, z: z + 9.6, face: s * .85, arm },
+    rest: { x: o - s * 1.6, z: z + 11, face: -s * .15, arm: "R" },
+    chat: { x: o - s * .8, z: z + 10.4, face: 0, arm: "R" },
+    coffee: { x: x + s * 2, z: room.row ? 1.4 : -1.4, face: 0, arm: "R" },
+    mate: { x: x - s * 4.4, z: z + 8.9, face: Math.PI + s * .4, arm: "R" },   // hamxonasining stoli oldi
+  };
+  if (agent.key === "ace") Object.assign(spots, { flights: spots.board, admin: spots.board, scanner: spots.tool, sheets: spots.tool, middle: spots.rest, sofa: spots.rest });
+  if (agent.key === "hunter") Object.assign(spots, { radar: spots.board, ai: spots.board, publish: spots.tool, trash: spots.tool, middle: spots.rest, sofa: spots.rest });
+  if (agent.key === "ceo") {
+    spots.meet = { x: x + SIDE, z: z + 6.3, face: 0, arm: "R" };
+    spots.mate = spots.meet;   // rahbarning hamxonasi yo'q: yig'ilish stoli
+    ROOMS.forEach((other) => {
+      spots[`tour_${other.id}`] = { x: roomX(other) - 3.2, z: other.row ? 1.3 : -1.3, face: other.row ? 0 : Math.PI, arm: "R" };
+    });
+  }
+  return spots;
+}
+export const STATIONS = Object.fromEntries(AGENTS.map((agent) => [agent.key, stationsFor(agent)]));
+
+const roomAt = (p) => (Math.abs(p.z) < HALL ? null : ROOMS.find((r) => r.row === (p.z > 0 ? 1 : 0) && Math.abs(p.x - roomX(r)) <= ROOM_W / 2));
+
+/* Jihozlarni aylanib o'tadigan yo'l: bo'lim o'rtasidagi o'tish joyi va umumiy yo'lak. */
+export function route(from, to) {
+  const a = roomAt(from), b = roomAt(to);
   let points;
-  if (front(from) && front(to)) points = [to];
-  else if (front(from)) points = [{ x: lane, z: 3 }, { x: lane, z: CORRIDOR }, { x: to.x, z: CORRIDOR }, to];
-  else if (front(to)) points = [{ x: from.x, z: CORRIDOR }, { x: lane, z: CORRIDOR }, { x: lane, z: 3 }, to];
-  else if (Math.abs(from.x - to.x) < .3) points = [to];
-  else points = [{ x: from.x, z: CORRIDOR }, { x: to.x, z: CORRIDOR }, to];
+  if (a === b) {
+    const line = a ? roomZ(a) + DESK_LINE : 0;
+    points = a && (from.z - line) * (to.z - line) < 0 ? [{ x: roomX(a), z: from.z }, { x: roomX(a), z: to.z }, to] : [to];
+  } else {
+    points = [];
+    if (a) points.push({ x: roomX(a), z: from.z }, { x: roomX(a), z: doorZ(a) });
+    points.push({ x: a ? roomX(a) : from.x, z: 0 }, { x: b ? roomX(b) : to.x, z: 0 });
+    if (b) points.push({ x: roomX(b), z: doorZ(b) }, { x: roomX(b), z: to.z });
+    points.push(to);
+  }
   return points.map((p) => ({ x: p.x, z: p.z }));
 }
 
-/* Renderer: muhit yoritilishi, yumshoq soyalar, silliqlash va yorug'lik shu'lasi (bloom). */
+/* Renderer: yozuvlar tiniq bo'lishi uchun xiralashtiruvchi effektlarsiz, zich piksel bilan chiziladi. */
 export function createStage(container, scene, camera) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.autoUpdate = false;   // jihozlar qimirlamaydi: soya bir marta hisoblanadi
+  renderer.shadowMap.needsUpdate = true;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.04;
+  renderer.toneMappingExposure = 1.02;
   container.prepend(renderer.domElement);
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(new RoomEnvironment(), .04).texture;
-  scene.environmentIntensity = .36;
+  scene.environmentIntensity = .42;
   const sky = canvasTexture(8, 256);
   const g = sky.ctx.createLinearGradient(0, 0, 0, 256);
-  g.addColorStop(0, "#111a3b"); g.addColorStop(.6, "#090e22"); g.addColorStop(1, "#04060f");
+  g.addColorStop(0, "#35487c"); g.addColorStop(.55, "#1d2848"); g.addColorStop(1, "#10162b");
   sky.ctx.fillStyle = g; sky.ctx.fillRect(0, 0, 8, 256);
   scene.background = sky.texture;
-
-  const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
-  const composer = new EffectComposer(renderer, target);
-  composer.addPass(new RenderPass(scene, camera));
-  composer.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), .36, .55, .92));
-  composer.addPass(new OutputPass());
 
   return {
     renderer,
     canvas: renderer.domElement,
     resize(w, h) {
-      const ratio = Math.min(window.devicePixelRatio || 1, 1.75);
-      renderer.setPixelRatio(ratio);
+      renderer.setPixelRatio(Math.min(Math.max(window.devicePixelRatio || 1, 1.5), 2));
       renderer.setSize(w, h, false);
-      composer.setPixelRatio(ratio);
-      composer.setSize(w, h);
     },
-    render: () => composer.render(),
+    render: () => renderer.render(scene, camera),
   };
 }
 
 /* ---------- chizma yordamchilari ---------- */
-function canvasTexture(width, height) {
+function canvasTexture(width, height, scale = 1) {
   const canvas = document.createElement("canvas");
-  canvas.width = width; canvas.height = height;
+  canvas.width = width * scale; canvas.height = height * scale;
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(scale, 0, 0, scale, 0, 0);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 8;
-  return { ctx: canvas.getContext("2d"), texture, width, height };
+  texture.anisotropy = 16;
+  return { ctx, texture, width, height };
 }
 
 function text(ctx, value, x, y, color, size, align = "center", weight = 700) {
@@ -116,6 +130,11 @@ function panel(ctx, x, y, w, h, r, fill, stroke, line = 3) {
   if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = line; ctx.stroke(); }
 }
 
+function shape(ctx, points, color) {
+  ctx.beginPath(); points.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath();
+  ctx.fillStyle = color; ctx.fill();
+}
+
 const clip = (value, n) => (value.length > n ? `${value.slice(0, n - 1)}…` : value);
 const shown = (value) => (value == null ? "—" : String(value));
 
@@ -125,652 +144,1003 @@ function noise(seed) {
   return () => (s = (s * 16807) % 2147483647) / 2147483647;
 }
 
-/* ---------- pol naqshlari ---------- */
-function tileTexture() {
+/* ---------- pol va devor naqshlari ---------- */
+function woodTexture() {
   const { ctx, texture } = canvasTexture(1024, 1024);
-  const random = noise(17);
-  for (let x = 0; x < 4; x++) {
-    for (let y = 0; y < 4; y++) {
-      ctx.fillStyle = `hsl(226 18% ${15 + random() * 4}%)`;
-      ctx.fillRect(x * 256, y * 256, 256, 256);
-      for (let i = 0; i < 260; i++) {
-        ctx.fillStyle = random() > .5 ? "rgba(255,255,255,.035)" : "rgba(0,0,0,.12)";
-        ctx.fillRect(x * 256 + random() * 252, y * 256 + random() * 252, 2 + random() * 4, 2);
-      }
+  const random = noise(29);
+  for (let col = 0; col < 8; col++) {
+    for (let y = -random() * 300; y < 1024; y += 340) {
+      ctx.fillStyle = `hsl(${30 + random() * 6} ${34 + random() * 8}% ${56 + random() * 9}%)`;
+      ctx.fillRect(col * 128, y, 128, 340);
+      ctx.fillStyle = "rgba(90,60,35,.45)";
+      ctx.fillRect(col * 128, y, 128, 3);
+      for (let i = 0; i < 12; i++) ctx.fillRect(col * 128 + random() * 120, y + random() * 330, 2, 18 + random() * 50);
     }
-  }
-  ctx.strokeStyle = "rgba(5,8,18,.9)"; ctx.lineWidth = 5;
-  for (let i = 0; i <= 4; i++) {
-    ctx.beginPath(); ctx.moveTo(i * 256, 0); ctx.lineTo(i * 256, 1024); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(0, i * 256); ctx.lineTo(1024, i * 256); ctx.stroke();
+    ctx.fillStyle = "rgba(90,60,35,.5)"; ctx.fillRect(col * 128, 0, 3, 1024);
   }
   texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-  texture.repeat.set(3.2, 2);
   return texture;
 }
 
-/* Archa (herringbone) parket — Ace hududi. */
-function parquetTexture() {
-  const { ctx, texture } = canvasTexture(768, 1024);
-  const random = noise(29);
-  ctx.fillStyle = "#6b4c37"; ctx.fillRect(0, 0, 768, 1024);
-  const w = 128, h = 38;
-  for (let col = 0; col < 6; col++) {
-    const lean = col % 2 ? -1 : 1;
-    for (let row = -5; row < 30; row++) {
-      ctx.save();
-      ctx.beginPath(); ctx.rect(col * w, 0, w, 1024); ctx.clip();
-      ctx.translate(col * w + w / 2, row * h + h / 2);
-      ctx.transform(1, lean * .85, 0, 1, 0, 0);
-      ctx.fillStyle = `hsl(${27 + random() * 7} ${31 + random() * 9}% ${44 + random() * 13}%)`;
-      ctx.fillRect(-w / 2, -h / 2, w, h - 2.5);
-      ctx.strokeStyle = "rgba(70,45,28,.35)";
-      for (let i = 0; i < 3; i++) {
-        const y = -h / 2 + 5 + random() * (h - 12);
-        ctx.beginPath(); ctx.moveTo(-w / 2, y); ctx.bezierCurveTo(-20, y + random() * 5, 20, y - random() * 5, w / 2, y); ctx.stroke();
-      }
-      ctx.restore();
+/* Orqa devor: katta derazalar va shahar manzarasi. */
+function windowWall() {
+  const { ctx, texture } = canvasTexture(4096, 400);
+  const random = noise(71);
+  ctx.fillStyle = "#e8e2d6"; ctx.fillRect(0, 0, 4096, 400);
+  const step = 4096 / 18;
+  for (let i = 0; i < 18; i++) {
+    const x = i * step + 16, w = step - 32;
+    const g = ctx.createLinearGradient(0, 26, 0, 360);
+    g.addColorStop(0, "#6fb2f2"); g.addColorStop(1, "#d8efff");
+    ctx.fillStyle = g; ctx.fillRect(x, 26, w, 334);
+    for (let bx = x; bx < x + w - 24;) {
+      const bw = 24 + random() * 34, bh = 60 + random() * 170;
+      ctx.fillStyle = `hsl(220 ${18 + random() * 12}% ${52 + random() * 18}%)`;
+      ctx.fillRect(bx, 360 - bh, Math.min(bw, x + w - bx), bh);
+      ctx.fillStyle = "rgba(255,255,255,.5)";
+      for (let wy = 372 - bh; wy < 345; wy += 22) for (let wx = bx + 7; wx < Math.min(bx + bw, x + w) - 9; wx += 14) ctx.fillRect(wx, wy, 6, 9);
+      bx += bw + 4;
     }
-    ctx.fillStyle = "rgba(50,30,18,.7)"; ctx.fillRect(col * w - 1, 0, 3, 1024);
+    ctx.strokeStyle = "#2b2f3a"; ctx.lineWidth = 10; ctx.strokeRect(x, 26, w, 334);
+    ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.moveTo(x + w / 2, 26); ctx.lineTo(x + w / 2, 360); ctx.moveTo(x, 130); ctx.lineTo(x + w, 130); ctx.stroke();
   }
   return texture;
 }
 
-/* Olti burchakli slanets — Agent Hunter hududi. */
-function hexTexture() {
-  const { ctx, texture } = canvasTexture(768, 1024);
-  const random = noise(43);
-  ctx.fillStyle = "#0e0b22"; ctx.fillRect(0, 0, 768, 1024);
-  const r = 46, dx = r * Math.sqrt(3), dy = r * 1.5;
-  for (let row = 0; row * dy < 1100; row++) {
-    for (let col = 0; col * dx < 860; col++) {
-      const x = col * dx + (row % 2 ? dx / 2 : 0), y = row * dy;
-      ctx.beginPath();
-      for (let i = 0; i < 6; i++) {
-        const a = Math.PI / 180 * (60 * i - 30);
-        ctx.lineTo(x + (r - 2.5) * Math.cos(a), y + (r - 2.5) * Math.sin(a));
-      }
-      ctx.closePath();
-      ctx.fillStyle = `hsl(${250 + random() * 14} ${30 + random() * 10}% ${19 + random() * 7}%)`;
-      ctx.fill();
-      if (random() > .93) { ctx.strokeStyle = "rgba(185,140,255,.7)"; ctx.lineWidth = 2.5; ctx.stroke(); }
-    }
-  }
-  return texture;
+/* ---------- materiallar va birlashtirish ---------- */
+const cache = new Map();
+function paint(color, roughness = .72, metalness = 0, extra) {
+  const key = `${color}|${roughness}|${metalness}|${extra ? JSON.stringify(extra) : ""}`;
+  if (!cache.has(key)) cache.set(key, new THREE.MeshStandardMaterial({ color, roughness, metalness, ...extra }));
+  return cache.get(key);
 }
+const lit = (color, power = 1) => paint(color, .6, 0, { emissive: color, emissiveIntensity: power });
+
+/* Guruhdagi qo'zg'almas shakllarni material bo'yicha birlashtiradi: chizish ancha yengillashadi. */
+function mergeStatic(group) {
+  group.updateMatrixWorld(true);
+  const inverse = group.matrixWorld.clone().invert();
+  const bins = new Map();
+  group.traverse((mesh) => {
+    if (!mesh.isMesh) return;
+    const key = `${mesh.material.uuid}|${mesh.castShadow}`;
+    if (!bins.has(key)) bins.set(key, []);
+    bins.get(key).push(mesh);
+  });
+  const merged = [...bins.values()].map((meshes) => {
+    const parts = meshes.map((mesh) => {
+      const g = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
+      return g.applyMatrix4(inverse.clone().multiply(mesh.matrixWorld));
+    });
+    const mesh = new THREE.Mesh(mergeGeometries(parts, false), meshes[0].material);
+    mesh.castShadow = meshes[0].castShadow;
+    mesh.receiveShadow = true;
+    return mesh;
+  });
+  group.clear();
+  group.add(...merged);
+}
+
+const MODE_WORD = { online: "ishlayapti", reader: "ma'lumot ulangan", offline: "ulanmagan", paused: "to'xtatilgan" };
+const MODE_COLOR = { online: "#58f0a6", reader: "#41b6ff", offline: "#aab4d4", paused: "#ffd45e" };
 
 export function buildOffice(scene) {
   const screens = [];
   const animations = [];
+  const deco = new THREE.Group();       // qo'zg'almas jihozlar: oxirida birlashtiriladi
+  scene.add(deco);
 
-  /* Chizib turiladigan ekran (devordagi taxta, monitor va h.k.). `key` bo'lsa, faqat mazmuni o'zgarganda chiziladi. */
+  /* Chizib turiladigan ekran (2 barobar zichlikda). `key` bo'lsa, faqat mazmuni o'zgarganda qayta chiziladi. */
   function screen(parent, w, h, px, py, draw, x, y, z, { key, clear = false } = {}) {
-    const surface = canvasTexture(px, py);
-    const material = new THREE.MeshBasicMaterial({ map: surface.texture, toneMapped: false, color: 0xd6d6d6, transparent: clear, depthWrite: !clear });
+    const surface = canvasTexture(px, py, 2);
+    const material = new THREE.MeshBasicMaterial({ map: surface.texture, toneMapped: false, transparent: clear, depthWrite: !clear });
     const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), material);
     m.position.set(x, y, z);
     parent.add(m);
     let last = null;
     screens.push((t, s) => {
-      if (key) { const next = String(key(s)); if (next === last) return; last = next; }
+      if (key) { const next = String(key(s, t)); if (next === last) return; last = next; }
       surface.ctx.clearRect(0, 0, px, py);
-      draw(surface.ctx, t, s, px, py);
+      draw(surface.ctx, t, s);
       surface.texture.needsUpdate = true;
     });
     return m;
   }
-
-  /* Yozuv kartasi: belgi, sarlavha va haqiqiy qiymatli kichik satr. */
-  function drawCard(ctx, icon, title, subtitle, color) {
-    panel(ctx, 4, 4, 552, 152, 30, "rgba(8,13,31,.94)", "rgba(255,255,255,.14)", 3);
-    panel(ctx, 18, 22, 116, 116, 26, color);
-    text(ctx, icon, 76, 84, "#071022", 62);
-    text(ctx, title, 158, 58, "#ffffff", 40, "left", 800);
-    text(ctx, subtitle, 158, 110, "#a9b8e0", 33, "left", 600);
-  }
-  function card(icon, title, subtitle, color, x, y, z, width = 2.5) {
-    const surface = canvasTexture(560, 160);
-    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: surface.texture, toneMapped: false, color: 0xe6e6e6 }));
-    sprite.scale.set(width, width * 160 / 560, 1);
-    sprite.position.set(x, y, z);
-    scene.add(sprite);
-    let last = null;
-    screens.push((t, s) => {
-      const line = subtitle(s);
-      if (line === last) return;
-      last = line;
-      surface.ctx.clearRect(0, 0, 560, 160);
-      drawCard(surface.ctx, icon, title, line, color);
-      surface.texture.needsUpdate = true;
-    });
-  }
-  /* Tekis (devor yoki stol oldidagi) yozuv: aylantirganda jihozga kirib ketmaydi. */
-  function plate(icon, title, subtitle, color, x, y, z, width = 2.15) {
-    screen(scene, width, width * 160 / 560, 560, 160, (ctx, t, s) => drawCard(ctx, icon, title, subtitle(s), color), x, y, z, { key: subtitle, clear: true });
-  }
-
-  const bezel = mat(0x0d1228, { metalness: .7, roughness: .3 });
-  const steel = mat(0x303a5e, { metalness: .85, roughness: .3 });
-  const wood = mat(0xc99b6d, { roughness: .36 });
-  function frame(w, h, color, x, y) {
-    box(scene, w + .24, h + .24, .12, bezel, x, y, WALL_Z + .2, .05);
-    box(scene, w + .4, .04, .08, glow(color, 1), x, y - h / 2 - .19, WALL_Z + .2, .018);
-  }
-  /* Devordagi agent rasmi. */
-  function picture(file, color, x, y, size) {
-    const map = new THREE.TextureLoader().load(file);
-    map.colorSpace = THREE.SRGBColorSpace;
-    map.anisotropy = 8;
-    frame(size, size, color, x, y);
-    add(scene, new THREE.PlaneGeometry(size, size), new THREE.MeshBasicMaterial({ map, toneMapped: false, color: 0xcccccc }), x, y, WALL_Z + .29);
-  }
-  function flat(w, h, material, x, y, z) {
-    const m = add(scene, new THREE.PlaneGeometry(w, h), material, x, y, z);
+  function flat(parent, w, h, material, x, y, z) {
+    const m = add(parent, new THREE.PlaneGeometry(w, h), material, x, y, z);
     m.rotation.x = -Math.PI / 2;
     m.castShadow = false;
     return m;
   }
-
-  /* ---------- pol tuzilishi ---------- */
-  box(scene, 25.2, .5, 16.2, mat(0x0b0f22, { metalness: .5, roughness: .5 }), 0, -.46, 0, .18).castShadow = false;
-  const floor = add(scene, new THREE.BoxGeometry(24.4, .22, 15.4), mat(0xffffff, { map: tileTexture(), roughness: .34, metalness: .22 }), 0, -.11, 0);
-  floor.castShadow = false;
-  box(scene, 25.2, .03, .06, glow(0x4a6bff, 1.1), 0, -.2, 8.12, .01).castShadow = false;
-
-  function platform(x, map, edge, rough) {
-    flat(10.1, 13.7, mat(0xffffff, { map, roughness: rough, metalness: .08 }), x, .012, -.4);
-    for (const side of [-1, 1]) {
-      box(scene, .12, .045, 13.85, steel, x + side * 5.1, .022, -.4, .015).castShadow = false;
-      box(scene, .035, .02, 13.7, glow(edge, 1.6), x + side * 5.0, .028, -.4, .008).castShadow = false;
-    }
-    box(scene, 10.3, .045, .12, steel, x, .022, 6.5, .015).castShadow = false;
-    box(scene, 10.0, .02, .035, glow(edge, 1.6), x, .028, 6.4, .008).castShadow = false;
-  }
-  platform(-6.7, parquetTexture(), 0x41b6ff, .42);
-  platform(6.7, hexTexture(), 0xb98cff, .38);
-
-  /* o'rtadagi yo'lak: ketma-ket yonadigan yo'l belgilari */
-  flat(2.7, 13.9, mat(0x171d38, { roughness: .6, metalness: .25 }), 0, .008, -.4);
-  const dashes = [];
-  for (let i = 0; i < 12; i++) {
-    const m = box(scene, .13, .014, .52, glow(0x66d9ff, .3), 0, .018, -6.4 + i * .85, .006);
-    m.castShadow = false;
-    dashes.push(m);
-  }
-  animations.push((t) => dashes.forEach((m, i) => { m.material.emissiveIntensity = .15 + Math.max(0, Math.sin(t * 3 - i * .62)) * 1.5; }));
-
-  /* ish joylari ostidagi halqalar: agent ishlayotgan joy yonadi */
-  for (const key of ["ace", "hunter"]) {
-    for (const [name, spot] of Object.entries(STATIONS[key])) {
-      if (!WORK_SPOTS.includes(name)) continue;
-      const material = new THREE.MeshBasicMaterial({ color: key === "ace" ? 0x41b6ff : 0xb98cff, transparent: true, opacity: .2, depthWrite: false });
-      const ring = flat(1, 1, material, spot.x, .035, spot.z);
-      ring.geometry = new THREE.RingGeometry(.82, .9, 64);
-      const fill = flat(1, 1, material.clone(), spot.x, .03, spot.z);
-      fill.geometry = new THREE.CircleGeometry(.82, 64);
-      animations.push((t, s) => {
-        const on = s[key].active === name;
-        material.opacity = on ? .95 : .17;
-        fill.material.opacity = on ? .16 + Math.sin(t * 4) * .07 : 0;
-        ring.scale.setScalar(on ? 1 + Math.sin(t * 4) * .05 : 1);
-      });
-    }
-  }
-
-  /* poldagi hudud nomlari */
-  function decal(value, color, x, z) {
-    const s = canvasTexture(1024, 160);
-    text(s.ctx, value.split("").join(" "), 512, 82, color, 104, "center", 800);
-    flat(6, .94, new THREE.MeshBasicMaterial({ map: s.texture, transparent: true, opacity: .55, depthWrite: false, toneMapped: false }), x, .042, z);
-  }
-  decal("ACE", "#bfe8ff", -6.4, 2.75);
-  decal("AGENT HUNTER", "#e2d1ff", 6.4, 2.75);
-
-  /* ofis nomi: kirish tomonidagi chiroqli lavha */
-  const nameplate = canvasTexture(1200, 220);
-  panel(nameplate.ctx, 8, 8, 1184, 204, 60, "rgba(7,12,30,.94)", "#66d9ff", 8);
-  const shine = nameplate.ctx.createLinearGradient(260, 0, 940, 0);
-  shine.addColorStop(0, "#7fe0ff"); shine.addColorStop(1, "#c9a6ff");
-  text(nameplate.ctx, "ZEYD O.S", 600, 116, shine, 124, "center", 800);
-  flat(5.2, .95, new THREE.MeshBasicMaterial({ map: nameplate.texture, transparent: true, depthWrite: false, toneMapped: false }), 0, .06, 7);
-
-  /* ---------- devorlar ---------- */
-  box(scene, 24.7, 6.7, .3, mat(0x1d2548, { roughness: .85 }), 0, 3.35, WALL_Z - .04, .02);
-  for (let x = -12; x <= 12.05; x += .36) {
-    if (Math.abs(x) < 2.95) continue;
-    box(scene, .15, 6.5, .05, mat(x < 0 ? 0x2a3b6c : 0x3a306d, { roughness: .75 }), x, 3.3, WALL_Z + .14, .02);
-  }
-  box(scene, 5.75, 6.5, .08, mat(0x141b37, { roughness: .55, metalness: .3 }), 0, 3.3, WALL_Z + .13, .03);
-  for (const x of [-2.93, 2.93]) box(scene, .06, 6.5, .08, glow(0x66d9ff, 1.1), x, 3.3, WALL_Z + .19, .02);
-  box(scene, 24.9, .22, .46, mat(0x10162f, { metalness: .65, roughness: .35 }), 0, 6.75, WALL_Z + .02, .08);
-  box(scene, 12.2, .09, .08, glow(0x2f9fe8, 1.6), -6.1, .13, WALL_Z + .2, .03);
-  box(scene, 12.2, .09, .08, glow(0x9a63f5, 1.6), 6.1, .13, WALL_Z + .2, .03);
-  /* yon tomonlar: shisha to'siqlar */
-  const glass = new THREE.MeshPhysicalMaterial({ color: 0x9fc8ff, transparent: true, opacity: .12, roughness: .04, metalness: .2, side: THREE.DoubleSide, depthWrite: false });
-  for (const side of [-1, 1]) {
-    box(scene, .34, .34, 15.4, mat(0x232d54, { roughness: .6 }), side * 12.28, .17, 0, .07);
-    const pane = add(scene, new THREE.BoxGeometry(.06, 1.7, 15.2), glass, side * 12.28, 1.2, 0);
-    pane.castShadow = false; pane.receiveShadow = false;
-    box(scene, .13, .1, 15.4, steel, side * 12.28, 2.1, 0, .03);
-    for (let z = -7.5; z <= 7.6; z += 2.5) box(scene, .15, 2.1, .09, steel, side * 12.28, 1.05, z, .03);
-  }
-
-  /* hudud sarlavhalari */
-  function title(value, sub, color, x, width) {
-    screen(scene, width, width * 190 / 760, 760, 190, (ctx, t, s) => {
-      panel(ctx, 5, 5, 750, 180, 40, "rgba(7,12,30,.9)", color, 6);
-      text(ctx, value, 380, 72, "#ffffff", 76, "center", 800);
-      text(ctx, sub(s), 380, 142, color, 36, "center", 700);
-    }, x, 5.55, WALL_Z + .27, { key: sub, clear: true });
-  }
-  const modeWord = (a) => ({ online: "● ishlayapti", reader: "◐ ma'lumot ulangan", offline: "○ oflayn", paused: "⏸ pauzada", demo: "namoyish" }[a.mode]);
-  title("ACE", (s) => `reys xizmati · ${modeWord(s.ace)}`, BLUE, -6.3, 4.1);
-  title("AGENT HUNTER", (s) => `kontent markazi · ${modeWord(s.hunter)}`, VIOLET, 6.3, 4.1);
-
-  /* markaziy video devor: haqiqiy sonlar va oxirgi 7 kun */
-  frame(5.2, 2.5, 0x58f0a6, 0, 4.95);
-  screen(scene, 5.2, 2.5, 1040, 500, (ctx, t, s, w, h) => {
-    const bg = ctx.createLinearGradient(0, 0, 0, h);
-    bg.addColorStop(0, "#0b1530"); bg.addColorStop(1, "#060b1c");
-    ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
-    text(ctx, s.demo ? "ZEYD O.S · NAMOYISH" : "ZEYD O.S · BUGUN", 36, 46, s.demo ? "#f5b52e" : GREEN, 38, "left", 800);
-    text(ctx, s.clock || "", w - 36, 46, "#ffffff", 44, "right", 800);
-    const column = (x, name, color, items, history, keys) => {
-      text(ctx, name, x, 112, color, 34, "left", 800);
-      items.forEach(([label, value], i) => {
-        panel(ctx, x + i * 160, 140, 148, 140, 18, "rgba(255,255,255,.05)", "rgba(255,255,255,.09)", 2);
-        text(ctx, shown(value), x + i * 160 + 74, 196, "#ffffff", 62, "center", 800);
-        text(ctx, label, x + i * 160 + 74, 253, "#93a3cd", 26, "center", 600);
-      });
-      text(ctx, "oxirgi 7 kun", x, 316, "#6f80ad", 25, "left", 600);
-      const totals = history ? history.map((row) => keys.reduce((sum, k) => sum + (row[k] || 0), 0)) : [0, 0, 0, 0, 0, 0, 0];
-      const max = Math.max(1, ...totals);
-      totals.forEach((value, i) => {
-        const tall = Math.max(5, value / max * 116);
-        panel(ctx, x + i * 68, 462 - tall, 46, tall, [8, 8, 0, 0], value ? color : "#24325a");
-        if (value) text(ctx, String(value), x + i * 68 + 23, 448 - tall, "#dfe8ff", 24);
-      });
-      if (!history) text(ctx, s.demo ? "namoyish" : "ulanmagan", x + 232, 400, "#6f80ad", 30);
-    };
-    column(36, "ACE", BLUE, [["reys", s.ace.flights ? s.ace.flights.length : null], ["mijoz", s.ace.clients], ["yozildi", s.ace.done]], s.ace.history, ["done"]);
-    column(540, "AGENT HUNTER", VIOLET, [["joylandi", s.hunter.posted], ["navbat", s.hunter.pending], ["rad", s.hunter.rejected]], s.hunter.history, ["posted", "rejected", "attention"]);
-    ctx.fillStyle = "#222d4a"; ctx.fillRect(518, 96, 3, 366);
-    ctx.fillStyle = GREEN; ctx.fillRect(0, h - 7, ((t * 110) % w), 7);
-  }, 0, 4.95, WALL_Z + .29);
-
-  /* umumiy deraza: Toshkent vaqti bo'yicha kunduz yoki tun */
-  frame(4.5, 2.2, 0x9fd4ff, 0, 2.08);
-  screen(scene, 4.5, 2.2, 675, 330, (ctx, t, s, w, h) => {
-    const hour = Number((s.clock || "12").slice(0, 2));
-    const night = hour >= 18 || hour < 6;
-    const sky = ctx.createLinearGradient(0, 0, 0, h);
-    sky.addColorStop(0, night ? "#070b26" : "#4aa8f5"); sky.addColorStop(1, night ? "#2b2561" : "#d5eeff");
-    ctx.fillStyle = sky; ctx.fillRect(0, 0, w, h);
-    if (night) {
-      const random = noise(11);
-      for (let i = 0; i < 70; i++) disc(ctx, random() * w, random() * h * .6, .6 + random() * 1.3, `rgba(255,255,255,${.35 + .5 * Math.abs(Math.sin(t + i))})`);
-      disc(ctx, 560, 66, 27, "#f4f1d8"); disc(ctx, 548, 58, 24, "#0d1131");
-    } else {
-      disc(ctx, 560, 66, 30, "#fff2b0");
-      for (let i = 0; i < 3; i++) {
-        const cx = ((t * (16 + i * 7) + i * 250) % (w + 180)) - 90;
-        for (const [dx, dy, r] of [[0, 0, 24], [30, -12, 31], [64, 0, 23]]) disc(ctx, cx + dx, 70 + i * 36 + dy, r, "rgba(255,255,255,.85)");
-      }
-    }
-    text(ctx, "✈", ((t * 55) % (w + 120)) - 60, 104 - Math.sin(t * .6) * 16, night ? "#e8ecff" : "#12396b", 52);
-    const random = noise(5);
-    for (let x = 0; x < w; x += 38) {
-      const tall = 50 + random() * 115;
-      ctx.fillStyle = night ? "#11102e" : "#5d7fa8"; ctx.fillRect(x, h - tall, 33, tall);
-      for (let y = h - tall + 9; y < h - 8; y += 16) {
-        for (let k = 0; k < 2; k++) {
-          ctx.fillStyle = night ? (random() > .45 ? "#ffd988" : "#262450") : "rgba(220,240,255,.7)";
-          ctx.fillRect(x + 6 + k * 13, y, 7, 8);
-        }
-      }
-    }
-    ctx.fillStyle = "#18203f";
-    for (const x of [w / 3, w * 2 / 3]) ctx.fillRect(x - 3, 0, 6, h);
-  }, 0, 2.08, WALL_Z + .29);
-
-  /* ---------- Ace ish joylari ---------- */
-  frame(3.35, 2.5, 0x41b6ff, -9.5, 2.95);
-  screen(scene, 3.35, 2.5, 670, 500, (ctx, t, s, w, h) => {
-    ctx.fillStyle = "#071126"; ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = "#10285a"; ctx.fillRect(0, 0, w, 76);
-    text(ctx, "✈  OCHIQ REYSLAR", w / 2, 40, "#a8e0ff", 40, "center", 800);
-    const flights = s.demo ? null : s.ace.flights;
-    if (!flights || !flights.length) {
-      text(ctx, s.demo ? "namoyish" : flights ? "ochiq reys yo'q" : "jadval ulanmagan", w / 2, h / 2 + 30, "#6e80b0", 34);
-      return;
-    }
-    flights.slice(0, 6).forEach((f, i) => {
-      const y = 116 + i * 63;
-      const lit = s.ace.active === "flights" && Math.floor(t * 2) % Math.min(flights.length, 6) === i;
-      ctx.fillStyle = lit ? "#3a3410" : i % 2 ? "#0d1a36" : "#102043"; ctx.fillRect(14, y - 28, w - 28, 56);
-      text(ctx, f.date.slice(0, 5), 30, y, lit ? "#ffd45e" : "#8fd6ff", 32, "left", 800);
-      text(ctx, clip(f.route, 22), 140, y - 9, "#ffffff", 28, "left", 700);
-      text(ctx, clip(f.airline || "", 26), 140, y + 18, "#7f93c4", 19, "left", 600);
-      panel(ctx, w - 112, y - 21, 84, 42, 12, f.full ? "#a52c45" : "#12774a");
-      text(ctx, String(f.count), w - 70, y + 1, "#ffffff", 30);
-    });
-    if (flights.length > 6) text(ctx, `yana ${flights.length - 6} ta reys`, w / 2, h - 14, "#6e80b0", 20);
-  }, -9.5, 2.95, WALL_Z + .29);
-
-  picture("img/ace.webp", 0x41b6ff, -6.3, 3.35, 1.6);
-
-  frame(1.5, 2.15, 0x9fd4ff, -3.95, 2.6);
-  screen(scene, 1.5, 2.15, 240, 344, (ctx, t, s, w) => {
-    ctx.fillStyle = "#0f2e58"; ctx.fillRect(0, 0, w, 344);
-    text(ctx, "ADMIN", w / 2, 42, "#ffffff", 42, "center", 800);
-    disc(ctx, w / 2, 144, 48, "#3a6bb4");
-    panel(ctx, 48, 204, 144, 80, [54, 54, 10, 10], "#3a6bb4");
-    const waiting = s.demo ? 0 : s.ace.waiting;
-    text(ctx, waiting == null ? "ulanmagan" : waiting ? `${waiting} ta kutmoqda` : "navbat bo'sh", w / 2, 316, waiting ? "#ffd45e" : "#9fc4f5", 25);
-    if (s.ace.alerts > 0) {
-      disc(ctx, 196, 94, 32 + Math.sin(t * 6) * 3, "#ff5470");
-      text(ctx, String(s.ace.alerts), 196, 96, "#ffffff", 36);
-    }
-  }, -3.95, 2.6, WALL_Z + .29);
-  box(scene, 1.95, .13, .55, wood, -3.95, 1.33, WALL_Z + .46, .04);
-  cyl(scene, .13, .13, .07, mat(0xd9b75a, { metalness: .9, roughness: .2 }), -4.5, 1.43, WALL_Z + .5);
-  ball(scene, .09, mat(0xd9b75a, { metalness: .9, roughness: .2 }), -4.5, 1.5, WALL_Z + .5);
-
-  function desk(x) {
-    box(scene, 2.65, .1, 1.14, wood, x, 1.08, .72, .045);
-    box(scene, 2.36, .74, .07, mat(0x151d3b, { roughness: .5, metalness: .25 }), x, .62, 1.22, .03);
-    for (const side of [-1, 1]) {
-      box(scene, .09, 1.02, .09, steel, x + side * 1.21, .52, .28, .03);
-      box(scene, .09, 1.02, .09, steel, x + side * 1.21, .52, 1.15, .03);
-      box(scene, .09, .07, .96, steel, x + side * 1.21, .05, .72, .02);
-    }
-  }
-  function monitor(key, x, color, turn) {
+  const group = (parent, x, y, z, turn = 0) => {
     const g = new THREE.Group();
-    g.position.set(x, 1.13, .74);
-    g.rotation.y = turn;
-    scene.add(g);
-    cyl(g, .17, .21, .035, steel, 0, .02, 0);
-    box(g, .06, .24, .05, steel, 0, .14, 0, .02);
-    box(g, .93, .58, .05, bezel, 0, .51, 0, .022);
-    const draw = (ctx, t, s, w, h) => {
-      ctx.fillStyle = "#0a1124"; ctx.fillRect(0, 0, w, h);
-      if (!s[key].online) { text(ctx, "oflayn", w / 2, h / 2, "#44527d", 26); return; }
-      ctx.fillStyle = "#18264a"; ctx.fillRect(0, 0, w, 24);
-      for (const [i, c] of ["#ff6b6b", "#ffd45e", "#58f0a6"].entries()) disc(ctx, 14 + i * 16, 12, 5, c);
-      for (let i = 0; i < 6; i++) {
-        ctx.fillStyle = i % 3 ? color : "#58f0a6";
-        ctx.fillRect(16 + (i % 3) * 14, 38 + i * 20, 48 + 148 * Math.abs(Math.sin(t * (s[key].active === "desk" ? 3.5 : .5) + i * 1.4)), 8);
-      }
-    };
-    screen(g, .85, .5, 260, 160, draw, 0, .51, .029);
-    screen(g, .85, .5, 260, 160, draw, 0, .51, -.029).rotation.y = Math.PI;
-  }
-  function deskSet(key, x, side, accent) {
-    desk(x);
-    monitor(key, x + side * .92, accent, -side * 2.45);
-    box(scene, .76, .032, .27, mat(0xe6ecfa, { roughness: .32 }), x - side * .02, 1.147, .42, .012);
-    for (let r = 0; r < 4; r++) for (let c = 0; c < 11; c++) box(scene, .05, .01, .038, mat(0x8290bd), x - side * .02 - .31 + c * .062, 1.17, .325 + r * .062, .004);
-    box(scene, .11, .045, .17, mat(0xe6ecfa, { roughness: .28 }), x - side * .56, 1.152, .42, .022);
-    cyl(scene, .095, .08, .2, mat(key === "ace" ? 0xffb74d : 0x43e8ff, { roughness: .22 }), x - side * .98, 1.23, .6);
-    [0, 1, 2].forEach((i) => { box(scene, .38, .012, .48, mat(0xf4f1e8), x - side * .55, 1.136 + i * .013, .94, .004).rotation.y = i * .09 - .06; });
-    cyl(scene, .12, .14, .035, steel, x - side * 1.08, 1.148, 1);
-    box(scene, .035, .46, .035, steel, x - side * 1.08, 1.38, 1, .012).rotation.z = side * .25;
-    cyl(scene, .05, .12, .14, mat(key === "ace" ? 0x2f8fe0 : 0x7a57ca, { metalness: .4 }), x - side * .99, 1.62, .96).rotation.z = side * .9;
-    /* kreslo: o'tirganda stolga suriladi, turganda chetga chiqadi */
-    const chair = new THREE.Group();
-    scene.add(chair);
-    const seatColor = mat(key === "ace" ? 0x2563b0 : 0x6443b8, { roughness: .75 });
-    box(chair, .8, .13, .74, seatColor, 0, .57, 0, .06);
-    box(chair, .74, .94, .12, seatColor, 0, 1.15, -.43, .06);
-    box(chair, .44, .2, .13, mat(0x141a33, { roughness: .8 }), 0, 1.45, -.42, .06);
-    for (const s of [-1, 1]) { box(chair, .08, .26, .08, steel, s * .44, .72, -.05, .03); box(chair, .12, .06, .46, bezel, s * .44, .87, .02, .028); }
-    cyl(chair, .055, .055, .45, steel, 0, .29, 0);
-    for (let i = 0; i < 5; i++) {
-      const angle = i / 5 * Math.PI * 2;
-      box(chair, .07, .05, .42, steel, Math.sin(angle) * .2, .09, Math.cos(angle) * .2, .02).rotation.y = angle;
-      ball(chair, .055, bezel, Math.sin(angle) * .4, .06, Math.cos(angle) * .4);
-    }
-    chair.position.set(x + side * 1.75, 0, -.8);
-    animations.push((t, s) => {
-      const seated = s[key].active === "desk";
-      chair.position.x += ((seated ? x : x + side * 1.75) - chair.position.x) * .14;
-      chair.position.z += ((seated ? -.42 : -.8) - chair.position.z) * .14;
-    });
-  }
+    g.position.set(x, y, z); g.rotation.y = turn;
+    parent.add(g);
+    return g;
+  };
+  const still = (m) => { m.castShadow = false; return m; };
+  const moving = (build) => { const g = new THREE.Group(); scene.add(g); build(g); g.traverse((o) => { o.castShadow = false; }); mergeStatic(g); return g; };
 
-  deskSet("ace", -4.4, 1, "#58d0ff");
-  plate("📝", "ISH STOLI", (s) => (s.ace.done == null ? "arizalar" : `bugun ${s.ace.done} yozildi`), BLUE, -4.4, .66, 1.27);
-  const steam = [0, 1].map(() => ball(scene, .045, mat(0xffffff, { transparent: true, opacity: .4 }), -5.38, 1.4, .6));
-  animations.push((t) => steam.forEach((puff, i) => {
-    const k = (t * .6 + i * .5) % 1;
-    puff.position.set(-5.38 + Math.sin(k * 7) * .05, 1.36 + k * .42, .6);
-    puff.material.opacity = .45 * (1 - k);
-    puff.castShadow = false;
-  }));
+  const black = paint(0x23262e, .42, .55);
+  const steel = paint(0x8d96a8, .28, .85);
+  const white = paint(0xf4f1ea, .35);
+  const oak = paint(0xd9b88a, .42);
+  const walnut = paint(0x7a5334, .42);
+  const bezel = paint(0x11151f, .3, .6);
+  const terracotta = paint(0xc9714e, .65);
 
-  desk(-8.5);
-  box(scene, 1.16, .17, .74, mat(0xe8eefc, { roughness: .22, metalness: .22 }), -8.5, 1.22, .72, .06);
-  box(scene, .98, .02, .58, mat(0x0c1830, { roughness: .06, metalness: .65 }), -8.5, 1.31, .72, .008);
-  const laser = box(scene, .94, .025, .035, glow(0x4dffb0, 3), -8.5, 1.33, .72, .01);
-  animations.push((t, s) => { laser.visible = s.ace.active === "scanner"; laser.position.z = .72 + Math.sin(t * 3) * .25; });
-  box(scene, .34, .025, .46, mat(0x14265a, { roughness: .4 }), -9.45, 1.15, .6, .008).rotation.y = .35;
-  plate("🛂", "PASPORT SKANERI", () => "rasm botda o'qiladi", BLUE, -8.5, .66, 1.27);
-
-  box(scene, 1, 2.7, 1.6, mat(0x0f6a42, { metalness: .4, roughness: .36 }), -11.35, 1.35, -3.3, .09);
-  const drawers = [0, 1, 2, 3].map((i) => {
-    const d = new THREE.Group();
-    d.position.set(-10.82, .43 + i * .62, -3.3);
-    scene.add(d);
-    box(d, .1, .53, 1.38, mat(0x1fa463, { metalness: .32, roughness: .33 }), 0, 0, 0, .035);
-    box(d, .07, .07, .46, mat(0xd9ffe9, { metalness: .85, roughness: .18 }), .08, .08, 0, .025);
-    box(d, .02, .12, .3, mat(0xf4f1e8), .06, -.11, 0, .006);
-    return d;
-  });
-  animations.push((t, s) => drawers.forEach((d, i) => {
-    const goal = s.ace.active === "sheets" && i === 2 ? -10.45 : -10.82;
-    d.position.x += (goal - d.position.x) * .12;
-  }));
-  card("▦", "GOOGLE SHEETS", (s) => (s.ace.clients == null ? "jadval ulanmagan" : `${s.ace.clients} ta mijoz`), GREEN, -10.7, 3.35, -3.3, 2.7);
-
-  /* globus: reyslar atrofida aylanadigan samolyot */
-  const globe = new THREE.Group();
-  globe.position.set(-10.75, 0, 1.35);
-  scene.add(globe);
-  cyl(globe, .36, .46, .14, steel, 0, .07, 0);
-  cyl(globe, .06, .08, .8, steel, 0, .5, 0);
-  const earth = canvasTexture(512, 256);
-  earth.ctx.fillStyle = "#1d6fc4"; earth.ctx.fillRect(0, 0, 512, 256);
-  const land = noise(61);
-  for (let i = 0; i < 26; i++) {
-    const x = land() * 512, y = 40 + land() * 176;
-    for (let j = 0; j < 7; j++) disc(earth.ctx, x + land() * 54 - 27, y + land() * 34 - 17, 5 + land() * 15, "#3fb56e");
-  }
-  const sphere = add(globe, new THREE.SphereGeometry(.52, 48, 32), mat(0xffffff, { map: earth.texture, roughness: .45, metalness: .1 }), 0, 1.42, 0);
-  const orbit = new THREE.Group();
-  orbit.position.set(0, 1.42, 0); orbit.rotation.z = .42;
-  globe.add(orbit);
-  add(orbit, new THREE.TorusGeometry(.72, .012, 8, 72), glow(0x66d9ff, 1.4), 0, 0, 0).rotation.x = Math.PI / 2;
-  const jet = add(orbit, new THREE.ConeGeometry(.06, .2, 4), glow(0xffffff, 1.2), .72, 0, 0);
-  animations.push((t) => {
-    sphere.rotation.y = t * .25;
-    jet.position.set(Math.cos(t * .9) * .72, 0, Math.sin(t * .9) * .72);
-    jet.rotation.set(Math.PI / 2, 0, t * .9);
-  });
-
-  /* ---------- Agent Hunter ish joylari ---------- */
-  frame(2.65, 2.65, 0x43e8ff, 4.3, 2.9);
-  screen(scene, 2.65, 2.65, 530, 530, (ctx, t, s) => {
-    ctx.fillStyle = "#081020"; ctx.fillRect(0, 0, 530, 530);
-    ctx.strokeStyle = "rgba(67,232,255,.4)"; ctx.lineWidth = 3;
-    for (const r of [78, 156, 234]) { ctx.beginPath(); ctx.arc(265, 265, r, 0, Math.PI * 2); ctx.stroke(); }
-    ctx.fillStyle = "rgba(67,232,255,.28)"; ctx.fillRect(30, 264, 470, 2); ctx.fillRect(264, 30, 2, 470);
-    const sources = s.demo ? null : s.hunter.sources;
-    if (!s.hunter.online) { text(ctx, "radar o'chiq", 265, 265, "#5b78a8", 38); return; }
-    const a = t * (s.hunter.active === "radar" ? 3.4 : 1.3);
-    for (let i = 0; i < 14; i++) {
-      ctx.beginPath(); ctx.moveTo(265, 265); ctx.arc(265, 265, 234, a - (i + 1) * .055, a - i * .055); ctx.closePath();
-      ctx.fillStyle = `rgba(67,232,255,${.34 - i * .023})`; ctx.fill();
-    }
-    (sources || ["", "", ""]).slice(0, 5).forEach((name, i) => {
-      const angle = i * 1.9 + .7, radius = 88 + (i % 3) * 54;
-      const x = 265 + Math.cos(angle) * radius, y = 265 + Math.sin(angle) * radius;
-      disc(ctx, x, y, 12 + Math.sin(t * 3 + i) * 3, "#ffc844");
-      if (name) text(ctx, clip(name, 18), Math.min(Math.max(x, 100), 430), y + 32, "#ffffff", 25);
-    });
-  }, 4.3, 2.9, WALL_Z + .29);
-  plate("📡", "KANALLAR RADARI", (s) => (s.hunter.sources ? `${s.hunter.sources.length} ta manba` : "ulanmagan"), VIOLET, 4.3, 1.02, WALL_Z + .3, 2.6);
-
-  picture("img/hunter.webp", 0x9a63f5, 6.75, 3.35, 1.5);
-
-  const lights = [];
-  for (const x of [8.8, 10.5]) {
-    box(scene, 1.42, 3.55, 1.04, mat(0x151033, { metalness: .7, roughness: .28 }), x, 1.78, -6.7, .07);
-    box(scene, .05, 3.35, .03, glow(0x9a63f5, 1.2), x - .66, 1.78, -6.16, .01);
-    for (let i = 0; i < 9; i++) {
-      box(scene, 1.16, .26, .05, mat(0x2b2360, { metalness: .65, roughness: .32 }), x, .43 + i * .355, -6.17, .02);
-      for (let j = 0; j < 6; j++) box(scene, .045, .13, .02, bezel, x + .03 + j * .085, .43 + i * .355, -6.14, .006);
-      for (let j = 0; j < 3; j++) lights.push({ m: ball(scene, .034, glow(0x43e8ff, 1.9), x - .44 + j * .14, .43 + i * .355, -6.13), seed: i * 2 + j * 3 + x });
-    }
-  }
-  animations.push((t, s) => {
-    const speed = s.hunter.active === "ai" ? 13 : 2.5;
-    for (const { m, seed } of lights) {
-      const color = !s.hunter.online ? 0x35305c : Math.sin(t * speed + seed) > 0 ? 0x43e8ff : 0xb98cff;
-      m.material.color.setHex(color); m.material.emissive.setHex(color);
-      m.material.emissiveIntensity = s.hunter.online ? 1.9 : .1;
-    }
-  });
-  card("🧠", "AI TAHLIL", (s) => (s.hunter.pending == null ? "ulanmagan" : `navbatda ${s.hunter.pending}`), VIOLET, 9.65, 4.15, -6, 2.5);
-
-  deskSet("hunter", 4.4, -1, "#43e8ff");
-  const holo = mat(0x4dffb0, { transparent: true, opacity: .26, emissive: 0x4dffb0, emissiveIntensity: 1.1 });
-  const holoPlates = [0, 1].map((i) => box(scene, .72 - i * .16, .46 - i * .1, .022, holo, 3.35 + i * .35, 1.75 + i * .45, .95 - i * .2, .01));
-  animations.push((t, s) => holoPlates.forEach((p, i) => {
-    p.visible = s.hunter.active === "desk"; p.castShadow = false;
-    p.rotation.y = Math.sin(t * 1.5 + i) * .4; p.position.y = 1.75 + i * .45 + Math.sin(t * 2.2 + i * 2) * .06;
-  }));
-  plate("🧹", "TOZALASH STOLI", (s) => (s.hunter.waiting == null ? "reklama va raqam" : `qo'lda ko'rish: ${s.hunter.waiting}`), VIOLET, 4.4, .66, 1.27);
-
-  cyl(scene, .46, .64, .24, steel, 10.4, .12, -2);
-  cyl(scene, .07, .12, 2.15, mat(0x9d8ce0, { metalness: .82, roughness: .22 }), 10.4, 1.2, -2);
-  for (const y of [.9, 1.45, 1.95]) add(scene, new THREE.TorusGeometry(.16, .028, 10, 28), steel, 10.4, y, -2).rotation.x = Math.PI / 2;
-  const dish = add(scene, new THREE.SphereGeometry(.36, 32, 16, 0, Math.PI * 2, 0, Math.PI * .36), mat(0xdfe6ff, { metalness: .6, roughness: .25, side: THREE.DoubleSide }), 10.15, 1.75, -1.85);
-  dish.rotation.set(-.7, 0, 1.15);
-  const beacon = ball(scene, .24, glow(0x43e8ff, 1.9), 10.4, 2.45, -2);
-  const rings = [0, 1, 2].map(() => {
-    const ring = add(scene, new THREE.TorusGeometry(1, .024, 8, 64), new THREE.MeshBasicMaterial({ color: 0x43e8ff, transparent: true }), 10.4, 2.45, -2);
-    ring.rotation.x = Math.PI / 2; ring.castShadow = false;
-    return ring;
-  });
-  animations.push((t, s) => {
-    beacon.material.emissiveIntensity = s.hunter.online ? 1.9 : .1;
-    rings.forEach((ring, i) => {
-      const k = (t * 1.1 + i / 3) % 1;
-      ring.visible = s.hunter.active === "publish";
-      ring.scale.setScalar(.3 + k * 1.25); ring.material.opacity = 1 - k;
-    });
-  });
-  card("📢", "NASHR", (s) => (s.hunter.posted == null ? "ulanmagan" : `bugun ${s.hunter.posted} post`), "#43e8ff", 10.45, 3.35, -2, 2.3);
-
-  cyl(scene, .47, .37, .95, mat(0xb93a54, { metalness: .55, roughness: .32 }), 9.05, .48, 1.65);
-  for (let i = 0; i < 16; i++) {
-    const angle = i / 16 * Math.PI * 2;
-    box(scene, .035, .76, .035, mat(0xff8a9d, { metalness: .55, roughness: .3 }), 9.05 + Math.sin(angle) * .43, .48, 1.65 + Math.cos(angle) * .43, .014);
-  }
-  const lid = cyl(scene, .53, .53, .11, mat(0xff7d92, { metalness: .55, roughness: .28 }), 9.05, 1.02, 1.65);
-  animations.push((t, s) => {
-    const open = s.hunter.active === "trash" ? Math.abs(Math.sin(t * 4)) : 0;
-    lid.position.y = 1.02 + open * .3; lid.rotation.z = -open * .35;
-  });
-  card("🗑", "RAD QUTISI", (s) => (s.hunter.rejected == null ? "ulanmagan" : `bugun ${s.hunter.rejected} ta`), "#ff7d92", 9.35, 1.85, 1.75, 2.2);
-
-  /* ---------- umumiy dam olish burchagi ---------- */
-  function sofa(x, color, dark) {
-    const base = mat(dark, { roughness: .92 }), cloth = mat(color, { roughness: .92 });
-    box(scene, 2.85, .34, 1.18, base, x, .3, 5.35, .14);
-    for (const side of [-1, 1]) box(scene, 1.22, .22, .98, cloth, x + side * .62, .55, 5.43, .11);
-    box(scene, 2.85, 1.08, .34, base, x, .86, 4.7, .16);
-    for (const side of [-1, 1]) {
-      box(scene, 1.2, .62, .2, cloth, x + side * .62, 1.03, 4.9, .1);
-      box(scene, .34, .52, 1.18, cloth, x + side * 1.42, .73, 5.35, .16);
-      for (const z of [4.82, 5.85]) cyl(scene, .05, .035, .14, wood, x + side * 1.3, .07, z);
-    }
-    box(scene, .5, .46, .16, mat(0xffc844, { roughness: .88 }), x + .92, .92, 5.07, .08).rotation.z = .2;
-  }
-  sofa(-6.2, 0x3a82d1, 0x255089);
-  sofa(6.2, 0x7a57ca, 0x4a338a);
-  cyl(scene, 1.92, 1.92, .016, mat(0x9a7640, { roughness: 1 }), 0, .026, 5.05).castShadow = false;
-  cyl(scene, 1.7, 1.7, .018, mat(0xe3bd74, { roughness: 1 }), 0, .03, 5.05).castShadow = false;
-  add(scene, new THREE.TorusGeometry(1.92, .022, 8, 96), glow(0xffc844, 1.1), 0, .045, 5.05).rotation.x = Math.PI / 2;
-  cyl(scene, .66, .66, .07, wood, 0, .96, 5.15);
-  cyl(scene, .08, .08, .9, steel, 0, .49, 5.15);
-  cyl(scene, .36, .42, .05, steel, 0, .06, 5.15);
-  for (const [x, color] of [[-.32, 0x41b6ff], [.32, 0xb98cff]]) {
-    cyl(scene, .095, .08, .19, mat(color, { roughness: .18 }), x, 1.09, 5.1);
-    add(scene, new THREE.TorusGeometry(.055, .016, 8, 20), mat(color, { roughness: .18 }), x + Math.sign(x) * .1, 1.09, 5.1);
-  }
-  box(scene, .52, .6, .42, mat(0x2d3552, { metalness: .75, roughness: .22 }), 0, 1.29, 5.38, .08);
-  box(scene, .3, .15, .025, glow(0xffb74d, 1.2), 0, 1.44, 5.6, .01);
-  box(scene, .34, .05, .12, mat(0xc8d2ee, { metalness: .85, roughness: .2 }), 0, 1.12, 5.62, .02);
-  plate("☕", "TANAFFUS", () => "umumiy burchak", "#ffc844", 0, .52, 5.84, 1.7);
-
-  function plant(x, z, scale) {
-    const g = new THREE.Group();
-    g.position.set(x, 0, z); g.scale.setScalar(scale);
-    scene.add(g);
-    cyl(g, .34, .24, .58, mat(0xe7e2da, { roughness: .45 }), 0, .29, 0);
-    cyl(g, .36, .36, .06, mat(0xc99b6d, { roughness: .5 }), 0, .57, 0);
-    const random = noise(Math.round(Math.abs(x * 100 + z * 10)) + 3);
-    for (let i = 0; i < 28; i++) {
-      const angle = i * 2.4, reach = .08 + random() * .3;
-      const leaf = ball(g, .17, mat([0x237a47, 0x2fae62, 0x58d48a][i % 3], { roughness: .55 }), Math.cos(angle) * reach, .76 + random() * .78, Math.sin(angle) * reach);
-      leaf.scale.set(.5, 1.3, .18);
+  /* ---------- umumiy jihozlar ---------- */
+  function plant(x, z, scale = 1, pot = white) {
+    const g = group(deco, x, 0, z);
+    g.scale.setScalar(scale);
+    cyl(g, .38, .27, .62, pot, 0, .31, 0);
+    const random = noise(Math.round(Math.abs(x * 71 + z * 13)) + 3);
+    for (let i = 0; i < 18; i++) {
+      const angle = i * 2.4, reach = .08 + random() * .34;
+      const leaf = ball(g, .2, paint([0x2c8a4e, 0x39b56a, 0x62d08c][i % 3], .6), Math.cos(angle) * reach, .82 + random() * .86, Math.sin(angle) * reach);
+      leaf.scale.set(.5, 1.35, .2);
       leaf.rotation.set(Math.sin(angle) * .75, -angle, -Math.cos(angle) * .75);
     }
-    animations.push((t) => { g.rotation.z = Math.sin(t * .9 + x) * .014; });
   }
-  plant(-11.3, 6.4, 1.2); plant(11.3, 6.4, 1.2); plant(-2.45, -6.75, .85); plant(2.45, -6.75, .85); plant(-11.3, 3.4, .9); plant(11.3, -4.4, .95);
-
-  /* kitob javoni va suv apparati */
-  const shelf = mat(0x8a6446, { roughness: .55 });
-  for (const y of [.08, .72, 1.36]) box(scene, .58, .08, 1.9, shelf, -11.7, y, -.55, .03);
-  for (const z of [-1.5, .4]) box(scene, .58, 1.36, .08, shelf, -11.7, .72, z, .03);
-  const books = noise(23);
-  for (const y of [.12, .76]) {
-    for (let z = -1.38; z < .28; z += .15) {
-      const tall = .34 + books() * .2;
-      box(scene, .4, tall, .11, mat([0x41b6ff, 0xffc844, 0xff7d92, 0x58d48a, 0xb98cff][Math.floor(books() * 5)], { roughness: .5 }), -11.7, y + tall / 2, z, .015);
+  function planter(x, z, length) {
+    box(deco, .8, .62, length, white, x, .31, z, .08);
+    const random = noise(Math.round(Math.abs(x * 7 + z * 31)) + 5);
+    for (let dz = -length / 2 + .35; dz < length / 2 - .2; dz += .38) {
+      const leaf = ball(deco, .3, paint([0x2c8a4e, 0x39b56a, 0x62d08c][Math.floor(random() * 3)], .65), x + random() * .2 - .1, .78 + random() * .22, z + dz);
+      leaf.scale.set(1, .85 + random() * .5, 1);
     }
   }
-  box(scene, .62, 1.15, .62, mat(0xe6ecfa, { roughness: .3 }), 11.6, .58, 4, .1);
-  cyl(scene, .26, .26, .62, mat(0x7fd0ff, { transparent: true, opacity: .55, roughness: .04, metalness: .22 }), 11.6, 1.48, 4);
-  box(scene, .06, .09, .16, glow(0x41b6ff, 1), 11.27, .82, 4, .02);
+  function sofa(x, z, turn, color, width = 3.2) {
+    const g = group(deco, x, 0, z, turn);
+    const cloth = paint(color, .92);
+    box(g, width, .42, 1.15, cloth, 0, .36, 0, .16);
+    box(g, width, .8, .34, cloth, 0, .88, -.46, .15);
+    for (const side of [-1, 1]) {
+      box(g, .32, .42, 1.15, cloth, side * (width / 2 - .1), .7, 0, .14);
+      box(g, .1, .16, .1, black, side * (width / 2 - .25), .08, .4, .03);
+      box(g, .62, .5, .22, white, side * width * .24, .86, -.24, .1);
+    }
+  }
+  function chair(x, z, turn, color) {
+    const g = group(deco, x, 0, z, turn);
+    const cloth = paint(color, .75);
+    box(g, .72, .12, .68, cloth, 0, .6, 0, .05);
+    box(g, .68, .72, .1, cloth, 0, 1.04, -.34, .045);
+    cyl(g, .06, .06, .52, black, 0, .3, 0);
+    cyl(g, .32, .36, .05, black, 0, .04, 0);
+  }
+  function coffeeTable(x, z, radius = .8) {
+    cyl(deco, radius, radius, .09, walnut, x, .62, z);
+    cyl(deco, .09, .09, .6, black, x, .3, z);
+    cyl(deco, radius * .55, radius * .6, .05, black, x, .03, z);
+    cyl(deco, .1, .08, .18, terracotta, x + radius * .35, .76, z);
+  }
+  function beanbag(x, z, color) {
+    const seat = ball(deco, .72, paint(color, .95), x, .42, z);
+    seat.scale.set(1, .62, 1);
+    const back = ball(deco, .5, paint(color, .95), x, .78, z - .34);
+    back.scale.set(1.1, .9, .55);
+  }
+  function lamp(x, z) {
+    cyl(deco, .32, .36, .07, black, x, .04, z);
+    cyl(deco, .035, .035, 2.7, black, x, 1.4, z);
+    still(cyl(deco, .24, .46, .45, lit(0xffd9a0, .75), x, 2.9, z));
+  }
+  function shelf(x, z, turn, width = 2.6) {
+    const g = group(deco, x, 0, z, turn);
+    for (const dx of [-width / 2, width / 2]) box(g, .09, 2.5, .6, walnut, dx, 1.25, 0, .02);
+    const random = noise(Math.round(Math.abs(x * 11 + z)) + 9);
+    for (let level = 0; level < 4; level++) {
+      const y = .12 + level * .76;
+      box(g, width, .07, .6, walnut, 0, y, 0, .02);
+      if (level === 3) break;
+      for (let dx = -width / 2 + .2; dx < width / 2 - .2;) {
+        const w = .09 + random() * .11, h = .36 + random() * .24;
+        box(g, w, h, .4, paint([0x3f6fd1, 0xe0674f, 0xf2b33d, 0x2f9e75, 0x8a63c9, 0xe9e4da][Math.floor(random() * 6)], .7), dx + w / 2, y + .04 + h / 2, 0, .015);
+        dx += w + .03;
+      }
+    }
+  }
+  function suitcase(parent, x, y, z, color, turn = 0) {
+    const g = group(parent, x, y, z, turn);
+    box(g, .85, 1, .36, paint(color, .45, .15), 0, .56, 0, .09);
+    for (const side of [-1, 1]) { box(g, .05, .96, .38, black, side * .24, .56, 0, .015); cyl(g, .07, .07, .1, black, side * .3, .05, 0); }
+    box(g, .4, .1, .08, black, 0, 1.13, 0, .03);
+  }
+  function tripod(x, z, height) {
+    for (let i = 0; i < 3; i++) {
+      const leg = cyl(deco, .035, .035, height, black, x + Math.cos(i * 2.09) * .28, height / 2 - .02, z + Math.sin(i * 2.09) * .28);
+      leg.rotation.set(Math.sin(i * 2.09) * (.55 / height), 0, -Math.cos(i * 2.09) * (.55 / height));
+    }
+  }
+  /* Oyoqli plakat: matn va shakllar tiniq, son yozilmaydi. */
+  function poster(w, h, px, py, draw, x, z, { turn = 0, base = .9 } = {}) {
+    const g = group(scene, x, 0, z, turn);
+    still(box(g, w + .16, h + .16, .1, black, 0, base + h / 2, 0, .04));
+    for (const side of [-1, 1]) { still(box(g, .09, base + .1, .09, black, side * w * .36, (base + .1) / 2, 0, .03)); still(box(g, .12, .07, .75, black, side * w * .36, .035, 0, .025)); }
+    screen(g, w, h, px, py, (ctx) => draw(ctx, px, py), 0, base + h / 2, .06, { key: () => 1 });
+  }
+
+  /* ---------- pol, devor, yo'lak ---------- */
+  still(box(deco, HALF_W * 2 + 3, .6, FRONT_Z - BACK_Z + 4.4, paint(0x1a1f2e, .5, .4), 0, -.52, .8, .2));
+  const wood = woodTexture();
+  wood.repeat.set(9, 5);
+  still(add(scene, new THREE.BoxGeometry(HALF_W * 2 + 2.2, .22, FRONT_Z - BACK_Z + 3.6), paint(0xffffff, .55, 0, { map: wood }), 0, -.12, .8));
+  flat(scene, HALF_W * 2, HALL * 2 - .8, paint(0x5b6274, .8), 0, .008, 0);
+  for (let x = -34; x <= 34.01; x += 1.7) flat(deco, .8, .12, white, x, .016, 0);
+
+  for (const room of ROOMS) {
+    const x = roomX(room), z = roomZ(room);
+    const rug = new THREE.Color(room.color).lerp(new THREE.Color(0x6a6f7e), .62).getHex();
+    flat(scene, ROOM_W - 2.4, ROOM_D - 3.2, paint(rug, .95), x, .012, z + ROOM_D / 2 + .5);
+    for (const dz of [-1, 1]) flat(deco, ROOM_W - 2.4, .14, paint(new THREE.Color(room.color).getHex(), .8), x, .02, z + ROOM_D / 2 + .5 + dz * (ROOM_D - 3.2) / 2);
+  }
+
+  add(scene, new THREE.PlaneGeometry(HALF_W * 2 + 2.2, 7.2), new THREE.MeshBasicMaterial({ map: windowWall(), toneMapped: false, color: 0xe4e4e4 }), 0, 3.6, BACK_Z - .8).castShadow = false;
+  still(box(deco, HALF_W * 2 + 2.4, .26, .4, black, 0, 7.3, BACK_Z - .9, .08));
+  screen(scene, 10, 1.5, 1000, 150, (ctx) => {
+    panel(ctx, 5, 5, 990, 140, 40, "#10162b", "#66d9ff", 8);
+    text(ctx, "ZEYD O.S", 500, 80, "#ffffff", 96, "center", 800);
+  }, 0, 6.2, BACK_Z - .7, { key: () => 1, clear: true });
+
+  /* bo'limlar orasida devor yo'q: faqat past gul tuvaklari va o'simliklar */
+  for (const x of [-ROOM_W / 2, ROOM_W / 2]) {
+    for (const z of [BACK_Z, HALL]) { planter(x, z + 5.2, 4.4); planter(x, z + 10.6, 4.4); }
+    for (const z of [-HALL + .2, HALL - .2]) plant(x, z, .9, terracotta);
+  }
+  for (const x of [-HALF_W - .4, HALF_W + .4]) {
+    for (const z of [BACK_Z + 1, -HALL - 1.5, HALL + 1.5, FRONT_Z - .5]) plant(x, z, 1.35, terracotta);
+    for (const z of [BACK_Z + 7.5, HALL + 7.5]) planter(x, z, 7);
+  }
+  /* yo'lak uchlari: choyxona va suv */
+  for (const side of [-1, 1]) {
+    const x = side * (HALF_W - 1.2);
+    box(deco, 1.3, 1.1, 3.2, walnut, x, .55, 0, .1);
+    box(deco, 1.45, .1, 3.35, white, x, 1.15, 0, .04);
+    box(deco, .6, .75, .55, black, x, 1.58, -.8, .08);
+    still(box(deco, .03, .14, .3, lit(0xffb74d, 1.2), x - side * .31, 1.7, -.8, .01));
+    [terracotta, white, terracotta].forEach((m, i) => cyl(deco, .11, .09, .22, m, x, 1.31, .1 + i * .4));
+    cyl(deco, .36, .36, 1.2, white, x - side * 2.2, .6, -1.5);
+    cyl(deco, .3, .3, .7, paint(0x8fd3ff, .1, .1, { transparent: true, opacity: .6 }), x - side * 2.2, 1.55, -1.5);
+  }
+
+  /* ---------- agent ish joyi: katta ekran, stol, monitor, kreslo ---------- */
+  function drawHeader(ctx, agent, state) {
+    ctx.fillStyle = "#0b1430"; ctx.fillRect(0, 0, 640, 400);
+    ctx.fillStyle = "#16234a"; ctx.fillRect(0, 0, 640, 90);
+    ctx.fillStyle = agent.color; ctx.fillRect(0, 88, 640, 6);
+    text(ctx, agent.name, 22, 46, "#ffffff", 46, "left", 800);
+    text(ctx, MODE_WORD[state.mode], 618, 46, MODE_COLOR[state.mode], 28, "right", 800);
+  }
+
+  function drawWaiting(ctx, agent, message) {
+    text(ctx, agent.icon, 320, 210, agent.color, 100);
+    text(ctx, message, 320, 320, "#c3cdec", 40);
+  }
+
+  function drawFigures(ctx, agent, state) {
+    const figures = (state.figures || []).slice(0, 4);
+    if (!figures.length) { drawWaiting(ctx, agent, "Ma'lumot ulanmagan"); return; }
+    figures.forEach(([label, value], i) => {
+      const wide = figures.length === 3 && i === 2;
+      const x = wide ? 16 : 16 + (i % 2) * 308, y = 104 + Math.floor(i / 2) * 124;
+      panel(ctx, x, y, wide ? 608 : 300, 116, 18, "#1b2850");
+      text(ctx, shown(value), x + 18, y + 40, "#ffffff", 68, "left", 800);
+      text(ctx, label, x + 18, y + 92, "#c3cdec", 32, "left", 600);
+    });
+    if (state.line) text(ctx, clip(state.line, 40), 320, 374, agent.color, 29, "center", 700);
+  }
+
+  function drawFlights(ctx, agent, state) {
+    const flights = state.flights;
+    if (!flights || !flights.length) {
+      drawWaiting(ctx, agent, flights ? "Ochiq reys yo'q" : "Jadval ulanmagan");
+      return;
+    }
+    flights.slice(0, 5).forEach((f, i) => {
+      const y = 124 + i * 55;
+      ctx.fillStyle = i % 2 ? "#121f42" : "#182a55"; ctx.fillRect(10, y - 26, 620, 52);
+      text(ctx, f.date.slice(0, 5), 24, y, "#9ee0ff", 36, "left", 800);
+      text(ctx, clip(f.route, 22), 138, y, "#ffffff", 32, "left", 700);
+      panel(ctx, 528, y - 21, 90, 42, 12, f.full ? "#b02f49" : "#137f4f");
+      text(ctx, String(f.count), 573, y + 1, "#ffffff", 34, "center", 800);
+    });
+  }
+
+  function drawRadar(ctx, agent, state, t) {
+    const sources = state.sources;
+    const cx = 160, cy = 230;
+    ctx.strokeStyle = "rgba(185,140,255,.6)"; ctx.lineWidth = 3;
+    for (const r of [42, 84, 124]) { ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke(); }
+    if (state.online) {
+      const a = t * (state.active === "radar" ? 3.4 : 1.3);
+      for (let i = 0; i < 12; i++) {
+        ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, 124, a - (i + 1) * .06, a - i * .06); ctx.closePath();
+        ctx.fillStyle = `rgba(185,140,255,${.4 - i * .032})`; ctx.fill();
+      }
+      for (let i = 0; i < Math.min((sources || []).length, 6); i++) {
+        const angle = i * 1.9 + .7, radius = 48 + (i % 3) * 30;
+        disc(ctx, cx + Math.cos(angle) * radius, cy + Math.sin(angle) * radius, 9 + Math.sin(t * 3 + i) * 2, "#ffc844");
+      }
+    }
+    [["Joylandi", state.posted], ["Navbatda", state.pending], ["Rad etildi", state.rejected]].forEach(([label, value], i) => {
+      const y = 104 + i * 98;
+      panel(ctx, 322, y, 302, 88, 16, "#1b2850");
+      text(ctx, shown(value), 340, y + 45, "#ffffff", 56, "left", 800);
+      text(ctx, label, 608, y + 45, "#c3cdec", 30, "right", 600);
+    });
+    text(ctx, sources ? `${sources.length} ta manba` : "Ulanmagan", cx, 380, "#cbb0ff", 30);
+  }
+
+  /* Old qator ekranlari alohida guruhda: orqa qatorga qaralganda ko'rinishni to'smasligi uchun yashiriladi. */
+  const front = new THREE.Group();
+  const frontFrames = new THREE.Group();
+  front.add(frontFrames);
+  scene.add(front);
+  const frames = (z) => (z > 0 ? frontFrames : deco);
+
+  function wallScreen(x, z, w, h, draw, key) {
+    still(box(frames(z), w + .22, h + .22, .14, bezel, x, .9 + h / 2, z, .06));
+    for (const side of [-1, 1]) { still(box(frames(z), .14, 1, .14, black, x + side * w * .34, .5, z, .04)); still(box(frames(z), .2, .08, 1, black, x + side * w * .34, .04, z, .03)); }
+    screen(z > 0 ? front : scene, w, h, 640, 400, draw, x, .9 + h / 2, z + .09, { key });
+  }
+
+  function boardScreen(agent) {
+    const room = ROOM_BY_ID[agent.room];
+    const x = roomX(room) + agent.side * SIDE, z = roomZ(room) + .6;
+    const mine = (s) => s.agents[agent.key];
+    const radar = agent.key === "hunter";
+    still(box(frames(z), 6.9, .07, .1, lit(new THREE.Color(agent.color).getHex(), .9), x, .84, z + .04, .02));
+    wallScreen(x, z, 6.8, 4.25, (ctx, t, s) => {
+      const state = mine(s);
+      drawHeader(ctx, agent, state);
+      if (agent.key === "ace") drawFlights(ctx, agent, state);
+      else if (radar) drawRadar(ctx, agent, state, t);
+      else drawFigures(ctx, agent, state);
+    }, (s, t) => JSON.stringify([mine(s).mode, mine(s).figures, mine(s).line, mine(s).flights, mine(s).posted,
+      mine(s).pending, mine(s).rejected, mine(s).sources?.length, radar && mine(s).online ? Math.floor(t * 8) : 0]));
+  }
+
+  function workplace(agent) {
+    const spot = STATIONS[agent.key].desk;
+    const x = spot.x, z = spot.z + 1.12, s = agent.side;
+    const color = new THREE.Color(agent.color);
+    box(deco, 3, .1, 1.2, agent.key === "ceo" ? walnut : white, x, 1.08, z, .045);
+    box(deco, 2.7, .6, .07, paint(color.clone().multiplyScalar(.55).getHex(), .7), x, .68, z + .52, .03);
+    for (const side of [-1, 1]) {
+      box(deco, .08, 1.02, 1.1, black, x + side * 1.42, .52, z, .03);
+      box(deco, .55, .85, 1, oak, x + side * 1.05, .47, z - .02, .05);
+    }
+    box(deco, .8, .032, .28, black, x, 1.147, z - .3, .012);
+    box(deco, .12, .045, .18, black, x + s * .6, 1.152, z - .3, .022);
+    cyl(deco, .1, .08, .22, paint(color.getHex(), .3), x + s * .75, 1.24, z + .05);
+    for (let i = 0; i < 3; i++) box(deco, .4, .012, .5, white, x + s * .3, 1.136 + i * .013, z + .24, .004).rotation.y = i * .09 - .06;
+    /* stol chirog'i */
+    cyl(deco, .14, .16, .05, black, x + s * 1.22, 1.15, z + .34);
+    cyl(deco, .025, .025, .6, black, x + s * 1.22, 1.45, z + .34);
+    still(cyl(deco, .08, .19, .2, lit(0xffe2ac, .8), x + s * 1.1, 1.78, z + .3));
+
+    /* monitor: agent o'tirib ishlaganda chiziqlar yuguradi */
+    const monitor = new THREE.Group();
+    monitor.position.set(x - s * .92, 1.13, z + .05);
+    monitor.rotation.y = s * .45;
+    scene.add(monitor);
+    cyl(monitor, .17, .21, .035, black, 0, .02, 0);
+    box(monitor, .07, .24, .05, black, 0, .14, 0, .02);
+    box(monitor, 1, .62, .05, bezel, 0, .53, 0, .022);
+    mergeStatic(monitor);
+    screen(monitor, .92, .54, 170, 100, (ctx, t, st) => {
+      const mine = st.agents[agent.key];
+      ctx.fillStyle = "#101a38"; ctx.fillRect(0, 0, 170, 100);
+      if (!mine.online) { text(ctx, "o'chiq", 85, 50, "#8f9ecb", 24); return; }
+      if (mine.active === "desk") {
+        for (let i = 0; i < 5; i++) {
+          ctx.fillStyle = i % 2 ? agent.color : "#58f0a6";
+          ctx.fillRect(14, 14 + i * 16, 28 + 112 * Math.abs(Math.sin(t * 3.5 + i * 1.4)), 7);
+        }
+      } else text(ctx, agent.icon, 85, 52, agent.color, 50);
+    }, 0, .53, .03, { key: (st, t) => `${st.agents[agent.key].online}|${st.agents[agent.key].active === "desk" ? Math.floor(t * 8) : "-"}` });
+
+    /* kreslo: o'tirganda stolga suriladi, turganda chetga chiqadi */
+    const seat = new THREE.Group();
+    scene.add(seat);
+    const cloth = paint(color.clone().multiplyScalar(.6).getHex(), .75);
+    box(seat, .82, .14, .76, cloth, 0, .57, 0, .065);
+    box(seat, .76, 1.02, .13, cloth, 0, 1.18, -.44, .06);
+    for (const side of [-1, 1]) { box(seat, .08, .26, .08, black, side * .45, .72, -.05, .03); box(seat, .12, .06, .46, black, side * .45, .87, .02, .028); }
+    cyl(seat, .055, .055, .45, steel, 0, .29, 0);
+    for (let i = 0; i < 5; i++) {
+      const angle = i / 5 * Math.PI * 2;
+      box(seat, .07, .05, .42, black, Math.sin(angle) * .2, .09, Math.cos(angle) * .2, .02).rotation.y = angle;
+    }
+    seat.traverse((o) => { o.castShadow = false; });
+    mergeStatic(seat);
+    seat.position.set(x - s * 1.9, 0, spot.z - .5);
+    animations.push((t, st) => {
+      const seated = st.agents[agent.key].active === "desk";
+      seat.position.x += ((seated ? x : x - s * 1.9) - seat.position.x) * .14;
+    });
+
+    /* ish halqasi: agent turgan ish joyi yonadi */
+    const ring = new THREE.Mesh(new THREE.RingGeometry(.86, 1, 48), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: .9, depthWrite: false }));
+    ring.rotation.x = -Math.PI / 2;
+    scene.add(ring);
+    animations.push((t, st) => {
+      const active = st.agents[agent.key].active;
+      const at = ["coffee", "chat", "rest", "sofa", "middle", "mate"].includes(active) || String(active).startsWith("tour_") ? null : STATIONS[agent.key][active];
+      ring.visible = Boolean(at) && st.agents[agent.key].online;
+      if (at) ring.position.set(at.x, .045, at.z);
+      ring.scale.setScalar(1 + Math.sin(t * 4) * .05);
+    });
+  }
+
+  for (const agent of AGENTS) { boardScreen(agent); workplace(agent); }
+
+  /* ---------- bo'lim jihozlari ---------- */
+  /* o — agent yarmining markazi, s — tashqi tomon, z — bo'limning orqa cheti */
+  const half = (key) => {
+    const agent = BY_KEY[key], room = ROOM_BY_ID[agent.room];
+    return { o: roomX(room) + agent.side * SIDE, s: agent.side, z: roomZ(room), x: roomX(room) };
+  };
+  const isUsing = (s, key, ...names) => names.includes(s.agents[key].active);
+  const heading = (ctx, w, value, color) => {
+    ctx.fillStyle = color; ctx.fillRect(0, 0, w, 74);
+    text(ctx, value, w / 2, 40, "#ffffff", 40, "center", 800);
+  };
+  const board = (w, h, title, color, body, x, z, options) => poster(w, h, w * 150, h * 150, (ctx, px, py) => {
+    ctx.fillStyle = "#f6f3ec"; ctx.fillRect(0, 0, px, py);
+    heading(ctx, px, title, color);
+    body(ctx, px, py);
+  }, x, z, options);
+
+  /* ===== CEO ===== */
+  {
+    const { o, z, x } = half("ceo");
+    const meet = x + SIDE;
+    /* yig'ilish stoli va sakkizta kreslo */
+    box(deco, 6.4, .16, 2.5, walnut, meet, 1.04, z + 9, .07);
+    for (const dx of [-2.2, 2.2]) box(deco, .8, .96, 1.2, black, meet + dx, .5, z + 9, .12);
+    still(box(deco, 4.2, .02, .09, lit(0xffd45e, .9), meet, 1.13, z + 9, .008));
+    for (const dx of [-2.4, -.8, .8, 2.4]) { chair(meet + dx, z + 7.4, 0, 0x9a7a2c); chair(meet + dx, z + 10.6, Math.PI, 0x9a7a2c); }
+    for (const dx of [-1.9, .3, 2]) { box(deco, .5, .03, .36, black, meet + dx, 1.14, z + 9.4, .01); cyl(deco, .09, .08, .18, white, meet + dx + .45, 1.22, z + 8.7); }
+
+    /* umumiy holat ekrani */
+    wallScreen(meet, z + .6, 7.6, 4.75, (ctx, t, s) => {
+      ctx.fillStyle = "#0b1430"; ctx.fillRect(0, 0, 640, 400);
+      ctx.fillStyle = "#16234a"; ctx.fillRect(0, 0, 640, 78);
+      text(ctx, "JAMOA HOLATI", 20, 40, "#58f0a6", 38, "left", 800);
+      text(ctx, (s.clock || "").slice(0, 5), 620, 40, "#ffffff", 44, "right", 800);
+      AGENTS.forEach((agent, i) => {
+        const col = i < 6 ? 0 : 1, row = i < 6 ? i : i - 6;
+        const px = 28 + col * 314, py = 108 + row * 52;
+        const state = s.agents[agent.key];
+        disc(ctx, px, py, 12, MODE_COLOR[state.mode]);
+        text(ctx, agent.name, px + 22, py, "#ffffff", 30, "left", 700);
+        if (state.alerts > 0) {
+          panel(ctx, px + 252, py - 19, 44, 38, 19, "#b02f49");
+          text(ctx, String(state.alerts), px + 274, py + 1, "#ffffff", 26, "center", 800);
+        }
+      });
+    }, (s) => JSON.stringify([s.clock?.slice(0, 5), AGENTS.map((a) => [s.agents[a.key].mode, s.agents[a.key].alerts])]));
+
+    /* globus */
+    const gx = o - 4.4, gz = z + 9.6;
+    cyl(deco, .45, .55, .16, walnut, gx, .08, gz);
+    cyl(deco, .07, .09, 1, steel, gx, .62, gz);
+    const earth = canvasTexture(512, 256);
+    earth.ctx.fillStyle = "#1d6fc4"; earth.ctx.fillRect(0, 0, 512, 256);
+    const land = noise(61);
+    for (let i = 0; i < 26; i++) {
+      const ex = land() * 512, ey = 40 + land() * 176;
+      for (let j = 0; j < 7; j++) disc(earth.ctx, ex + land() * 54 - 27, ey + land() * 34 - 17, 5 + land() * 15, "#3fb56e");
+    }
+    const sphere = add(scene, new THREE.SphereGeometry(.68, 32, 24), paint(0xffffff, .45, .1, { map: earth.texture }), gx, 1.75, gz);
+    animations.push((t) => { sphere.rotation.y = t * .25; });
+
+    shelf(o - 5, z + 3.8, Math.PI / 2, 3);
+    /* mukofotlar javoni */
+    box(deco, 2.6, .9, .7, walnut, x, .45, z + .9, .08);
+    for (const [dx, h] of [[-.8, .55], [0, .8], [.8, .55]]) {
+      cyl(deco, .14, .18, .1, black, x + dx, .95, z + .9);
+      cyl(deco, .04, .04, h * .5, paint(0xffd45e, .2, .85), x + dx, 1 + h * .25, z + .9);
+      cyl(deco, .24, .09, h * .55, paint(0xffd45e, .2, .85), x + dx, 1 + h * .75, z + .9);
+    }
+    /* mehmon burchagi */
+    sofa(o - .6, z + 13.8, Math.PI, 0x3d4466, 3.6);
+    sofa(o - 3.8, z + 12.4, Math.PI / 2, 0x3d4466, 2.4);
+    coffeeTable(o - .6, z + 12.2);
+    lamp(o - 4.2, z + 14.2);
+    plant(o + 2.4, z + 14, 1.2);
+    board(3.4, 2.1, "BOSH MAQSAD", "#8a6b1f", (ctx, w) => {
+      text(ctx, "Haqiqiy lid", w / 2, 140, "#1a2140", 52, "center", 800);
+      text(ctx, "va haqiqiy sotuv", w / 2, 202, "#1a2140", 44, "center", 700);
+      text(ctx, "Muhtasham Travel", w / 2, 272, "#6b7390", 30);
+    }, meet + 3.6, z + 13.4, { turn: -.3, base: .6 });
+    plant(meet - 4, z + 13.6, 1.2, terracotta);
+  }
+
+  /* ===== KONTENT: kontent ovchisi ===== */
+  {
+    const { o, s, z } = half("content_hunter");
+    /* lentalar devori: telefon formatidagi videolar navbat bilan almashadi */
+    const wall = group(scene, o + s * 4.9, 0, z + 5.6, -s * 1.15);
+    still(box(wall, 3.5, 3.3, .14, bezel, 0, 2.1, 0, .06));
+    for (const side of [-1, 1]) still(box(wall, .1, .5, .7, black, side * 1.4, .22, 0, .03));
+    for (let i = 0; i < 8; i++) {
+      screen(wall, .72, 1.46, 90, 182, (ctx, t) => {
+        const hue = (i * 47 + Math.floor(t / 2.5) * 63) % 360;
+        const g = ctx.createLinearGradient(0, 0, 0, 182);
+        g.addColorStop(0, `hsl(${hue} 75% 66%)`); g.addColorStop(1, `hsl(${(hue + 60) % 360} 60% 34%)`);
+        ctx.fillStyle = g; ctx.fillRect(0, 0, 90, 182);
+        disc(ctx, 45, 82, 23, "rgba(255,255,255,.85)");
+        shape(ctx, [[38, 69], [38, 95], [59, 82]], "#1a2140");
+        ctx.fillStyle = "rgba(255,255,255,.75)"; ctx.fillRect(10, 154, 56, 6); ctx.fillRect(10, 166, 38, 5);
+      }, -1.23 + (i % 4) * .82, 2.9 - Math.floor(i / 4) * 1.58, .09, { key: (st, t) => Math.floor(t / 2.5) });
+    }
+    /* magnit: kontentni tortib oladi */
+    const mx = o + s * 4.2, mz = z + 9.6;
+    cyl(deco, .6, .7, .5, white, mx, .25, mz);
+    const magnet = moving((g) => {
+      add(g, new THREE.TorusGeometry(.55, .2, 14, 28, Math.PI), paint(0xe0483a, .3, .3), 0, .5, 0);
+      for (const side of [-1, 1]) {
+        box(g, .4, .55, .4, paint(0xe0483a, .3, .3), side * .55, .25, 0, .05);
+        box(g, .42, .26, .42, steel, side * .55, -.14, 0, .05);
+      }
+    });
+    magnet.position.set(mx, 1.2, mz);
+    animations.push((t, st) => { magnet.position.y = 1.2 + Math.sin(t * (isUsing(st, "content_hunter", "tool") ? 5 : 1.4)) * .1; magnet.rotation.y = t * .5; });
+    shelf(o + s * 3.4, z + 14, Math.PI, 3);
+    for (let i = 0; i < 3; i++) {
+      box(deco, 1.1, .65, .85, paint([0xe9a24a, 0xd88a34, 0xf2b866][i], .8), o - s * 3.8 + (i === 2 ? .55 : i * 1.15), i === 2 ? 1 : .34, z + 13.4, .05);
+    }
+    tripod(o - s * 1.2, z + 13.2, 1.7);
+    box(deco, .55, 1, .07, black, o - s * 1.2, 2.1, z + 13.2, .03);
+    still(box(deco, .46, .86, .03, lit(0x6fc3ff, .8), o - s * 1.2, 2.1, z + 13.25, .01));
+    plant(o + s * 5.2, z + 1.6, 1.2, terracotta);
+  }
+
+  /* ===== KONTENT: video tahlilchi ===== */
+  {
+    const { o, s, z } = half("video_analyst");
+    /* montaj pulti: uch ekranli vaqt chizig'i */
+    const desk = group(scene, o + s * 4.8, 0, z + 5.4, -s * 1.15);
+    still(box(desk, 3.8, .12, 1, oak, 0, 1.05, 0, .045));
+    for (const side of [-1, 1]) still(box(desk, .1, 1, .9, black, side * 1.8, .5, 0, .03));
+    for (let i = -1; i <= 1; i++) {
+      still(box(desk, 1.2, .8, .06, bezel, i * 1.24, 1.78, -.2, .025));
+      still(box(desk, .07, .3, .07, black, i * 1.24, 1.22, -.22, .02));
+      screen(desk, 1.1, .7, 176, 112, (ctx, t, st) => {
+        ctx.fillStyle = "#14102a"; ctx.fillRect(0, 0, 176, 112);
+        ctx.fillStyle = "#3a2f63"; ctx.fillRect(8, 8, 160, 60);
+        shape(ctx, [[78, 24], [78, 54], [104, 39]], "#ff7d92");
+        for (let row = 0; row < 3; row++) {
+          for (let c = 0; c < 6; c++) { ctx.fillStyle = ["#ff7d92", "#43e8ff", "#ffd45e"][(c + row + i + 3) % 3]; ctx.fillRect(8 + c * 27, 74 + row * 12, 23, 9); }
+        }
+        ctx.fillStyle = "#ffffff"; ctx.fillRect(8 + ((t * (st.agents.video_analyst.online ? 40 : 0) + i * 50 + 200) % 160), 72, 3, 38);
+      }, i * 1.24, 1.78, -.16, { key: (st, t) => (st.agents.video_analyst.online ? Math.floor(t * 6) : 0) });
+    }
+    for (let i = 0; i < 6; i++) still(cyl(desk, .07, .07, .08, [paint(0xff7d92, .3), paint(0x43e8ff, .3), white][i % 3], -.9 + i * .36, 1.17, .22));
+    /* tahlil serveri */
+    const rx = o + s * 4.4, rz = z + 9.8;
+    box(deco, 1.1, 2.8, 1.5, black, rx, 1.4, rz, .08);
+    const blink = [0, 1].map(() => new THREE.MeshStandardMaterial({ color: 0xff7d92, emissive: 0xff7d92, emissiveIntensity: 1.4 }));
+    const lamps = new THREE.Group();
+    scene.add(lamps);
+    for (let i = 0; i < 7; i++) {
+      box(deco, .05, .27, 1.2, steel, rx - s * .57, .42 + i * .35, rz, .02);
+      for (let j = 0; j < 3; j++) still(box(lamps, .04, .07, .07, blink[(i + j) % 2], rx - s * .61, .42 + i * .35, rz - .4 + j * .17, .01));
+    }
+    mergeStatic(lamps);
+    animations.push((t, st) => {
+      const speed = isUsing(st, "video_analyst", "tool", "desk") ? 12 : 2.5;
+      blink.forEach((m, i) => { m.emissiveIntensity = st.agents.video_analyst.online ? (Math.sin(t * speed + i * Math.PI) > 0 ? 1.6 : .2) : .05; });
+    });
+    /* kinoproyektor */
+    const px = o + s * 2.6, pz = z + 13.4;
+    tripod(px, pz, 1.4);
+    box(deco, .9, .5, .6, black, px, 1.65, pz, .08);
+    cyl(deco, .15, .15, .2, steel, px - s * .52, 1.65, pz).rotation.z = Math.PI / 2;
+    for (const dx of [-.25, .28]) cyl(deco, .27, .27, .09, steel, px + dx, 2.15, pz).rotation.x = Math.PI / 2;
+    /* kattalashtiruvchi oyna */
+    const lx = o - s * 2.8, lz = z + 13.2;
+    cyl(deco, .4, .5, .14, black, lx, .07, lz);
+    cyl(deco, .06, .06, 1.2, walnut, lx, .7, lz);
+    add(deco, new THREE.TorusGeometry(.6, .09, 12, 36), steel, lx, 1.9, lz);
+    still(cyl(deco, .56, .56, .03, paint(0x9fd8ff, .05, .3, { transparent: true, opacity: .4 }), lx, 1.9, lz)).rotation.x = Math.PI / 2;
+    beanbag(o + s * .2, z + 13.3, 0xd95c78);
+    plant(o + s * 5.2, z + 1.6, 1.2);
+  }
+
+  /* ===== IJOD: ijodkor ===== */
+  {
+    const { o, s, z } = half("creative");
+    /* suratga olish maydoni: yashil fon, kamera, yoritgichlar */
+    const bx = o + s * 5.2, bz = z + 6.4;
+    box(deco, .16, 3.6, 4.6, paint(0x35b86a, .95), bx, 1.95, bz, .05);
+    flat(deco, 2.2, 4.4, paint(0x35b86a, .95), bx - s * 1.1, .024, bz);
+    for (const dz of [-2.4, 2.4]) { cyl(deco, .06, .06, 4, black, bx, 2, bz + dz); cyl(deco, .3, .34, .07, black, bx, .04, bz + dz); }
+    const cx = o + s * 2.7, cz = z + 5.2;
+    tripod(cx, cz, 1.55);
+    box(deco, .75, .5, .5, black, cx, 1.75, cz, .09);
+    cyl(deco, .17, .22, .34, bezel, cx + s * .52, 1.75, cz).rotation.z = Math.PI / 2;
+    box(deco, .3, .2, .3, steel, cx - s * .1, 2.1, cz, .05);
+    const record = ball(scene, .08, new THREE.MeshStandardMaterial({ color: 0xff3b5c, emissive: 0xff3b5c, emissiveIntensity: 1.8 }), cx - s * .3, 2.1, cz);
+    record.castShadow = false;
+    animations.push((t, st) => { record.visible = isUsing(st, "creative", "tool") && Math.sin(t * 5) > 0; });
+    for (const dz of [-2.9, 3]) {
+      cyl(deco, .045, .045, 2.8, black, bx - s * 2.2, 1.4, bz + dz);
+      cyl(deco, .3, .34, .06, black, bx - s * 2.2, .03, bz + dz);
+      box(deco, .24, 1, 1, bezel, bx - s * 2.15, 3, bz + dz, .08);
+      still(box(deco, .05, .84, .84, lit(0xfff3da, .9), bx - s * 2.01, 3, bz + dz, .02));
+    }
+    /* rejissyor kreslosi */
+    const dx = o + s * 3.9, dz = z + 11.6;
+    for (const side of [-1, 1]) for (const turn of [-.4, .4]) box(deco, .08, 1.2, .08, walnut, dx + side * .45, .6, dz, .02).rotation.x = turn;
+    box(deco, .95, .08, .7, paint(0xc64fb0, .8), dx, .86, dz, .035);
+    box(deco, .95, .4, .08, paint(0xc64fb0, .8), dx, 1.45, dz - .4, .035);
+    /* ulkan xlopushka */
+    poster(1.9, 1.25, 285, 188, (ctx, w) => {
+      ctx.fillStyle = "#14161f"; ctx.fillRect(0, 0, w, 188);
+      for (let i = 0; i < 6; i++) shape(ctx, [[i * 52, 0], [i * 52 + 26, 0], [i * 52 + 6, 46], [i * 52 - 20, 46]], "#ffffff");
+      text(ctx, "SSENARIY", w / 2, 92, "#ffffff", 44, "center", 800);
+      text(ctx, "KADR · OVOZ · MATN", w / 2, 145, "#ff9ce0", 24);
+    }, o + s * 1.2, z + 13.6, { base: .35 });
+    board(3, 2, "G'OYALAR TAXTASI", "#a8348f", (ctx) => {
+      ["#ff6fd0", "#ffd45e", "#43e8ff", "#58f0a6", "#8f9bff", "#ff9f5a"].forEach((color, i) => {
+        panel(ctx, 24 + (i % 3) * 140, 96 + Math.floor(i / 3) * 96, 122, 80, 12, color);
+      });
+    }, o - s * 3.4, z + 13.4, { turn: s * .2, base: .5 });
+    /* mikrofon */
+    cyl(deco, .3, .34, .06, black, o - s * .8, .03, z + 13.2);
+    cyl(deco, .035, .035, 1.7, black, o - s * .8, .9, z + 13.2);
+    cyl(deco, .14, .14, .34, steel, o - s * .8, 1.9, z + 13.2);
+  }
+
+  /* ===== IJOD: nashr agenti ===== */
+  {
+    const { o, s, z } = half("publishing");
+    /* uchirish maydonchasi va raketa (nashr paytida ko'tariladi) */
+    const rx = o + s * 4.4, rz = z + 9.6;
+    cyl(deco, 1.05, 1.2, .26, black, rx, .13, rz);
+    still(add(deco, new THREE.TorusGeometry(.85, .045, 8, 48), lit(0x8f9bff, 1.3), rx, .28, rz)).rotation.x = Math.PI / 2;
+    const rocket = moving((g) => {
+      cyl(g, .34, .4, 1.6, white, 0, .8, 0);
+      add(g, new THREE.ConeGeometry(.34, .75, 24), paint(0xff5470, .3), 0, 1.97, 0);
+      ball(g, .16, lit(0x41b6ff, 1), 0, 1.1, .3);
+      for (let i = 0; i < 3; i++) box(g, .08, .55, .4, paint(0x5566d8, .4), Math.sin(i * 2.09) * .42, .24, Math.cos(i * 2.09) * .42, .025).rotation.y = i * 2.09;
+    });
+    rocket.position.set(rx, .3, rz);
+    animations.push((t, st) => {
+      const up = isUsing(st, "publishing", "tool") ? 1 + Math.sin(t * 3) * .2 : 0;
+      rocket.position.y += (.3 + up - rocket.position.y) * .08;
+    });
+    /* post ko'rinishi: katta telefon */
+    const phone = group(scene, o + s * 4.8, 0, z + 4.8, -s * 1);
+    still(box(phone, 1.9, 3.5, .18, bezel, 0, 1.95, 0, .08));
+    still(box(phone, .9, .2, .6, black, 0, .1, 0, .08));
+    screen(phone, 1.7, 3.2, 170, 320, (ctx) => {
+      ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, 170, 320);
+      disc(ctx, 24, 28, 14, "#8f9bff");
+      text(ctx, "Muhtasham", 46, 28, "#1a2140", 18, "left", 800);
+      const g = ctx.createLinearGradient(0, 52, 170, 232);
+      g.addColorStop(0, "#ffb36b"); g.addColorStop(1, "#8a5cf0");
+      ctx.fillStyle = g; ctx.fillRect(0, 52, 170, 180);
+      shape(ctx, [[68, 118], [68, 166], [110, 142]], "#ffffff");
+      text(ctx, "♡  ✉  ➤", 12, 256, "#1a2140", 26, "left");
+      ctx.fillStyle = "#c9cede"; ctx.fillRect(12, 278, 140, 8); ctx.fillRect(12, 294, 96, 8);
+    }, 0, 1.95, .1, { key: () => 1 });
+    board(3.2, 2.2, "NASHR TAQVIMI", "#3b49a8", (ctx) => {
+      ["Du", "Se", "Ch", "Pa", "Ju", "Sh", "Ya"].forEach((day, i) => {
+        text(ctx, day, 40 + i * 66, 106, "#1a2140", 26, "center", 800);
+        for (let row = 0; row < 3; row++) panel(ctx, 12 + i * 66, 130 + row * 62, 56, 52, 8, "#ffffff", "#c2c8da", 2);
+      });
+    }, o - s * 3.2, z + 13.4, { turn: s * .2, base: .45 });
+    /* uchirish tugmasi va serverlar */
+    const bx = o + s * 1.6, bz = z + 13.2;
+    box(deco, .9, 1, .9, steel, bx, .5, bz, .12);
+    cyl(deco, .34, .36, .12, black, bx, 1.07, bz);
+    const button = cyl(scene, .26, .26, .16, lit(0xff3b5c, .7), bx, 1.18, bz);
+    button.castShadow = false;
+    animations.push((t, st) => { button.position.y = isUsing(st, "publishing", "tool") ? 1.13 + Math.abs(Math.sin(t * 5)) * .05 : 1.18; });
+    for (let i = 0; i < 2; i++) {
+      box(deco, .8, 1.5, .9, black, o - s * .6 + i * .95, .75, z + 13.4, .07);
+      still(box(deco, .5, .06, .03, lit(0x58f0a6, 1.2), o - s * .6 + i * .95, 1.2, z + 13.87, .01));
+    }
+    plant(o + s * 5.2, z + 13.2, 1.2, terracotta);
+  }
+
+  /* ===== SAVDO: muloqot agenti ===== */
+  {
+    const { o, s, z } = half("engagement");
+    /* suzib turgan xabar pufakchalari */
+    const bx = o + s * 4.4, bz = z + 9.6;
+    cyl(deco, .6, .72, .22, black, bx, .11, bz);
+    cyl(deco, .06, .06, 1.1, steel, bx, .75, bz);
+    const talk = [[0, 1.8, 1.15, 0x22a56c], [.45, 2.75, .85, 0xffffff], [-.4, 3.45, .65, 0x41b6ff]].map(([dz, y, size, color]) => {
+      const g = moving((inner) => {
+        box(inner, .22, .66, 1.15, paint(color, .35), 0, 0, 0, .1);
+        for (const pz of [-.28, 0, .28]) ball(inner, .075, bezel, -s * .12, 0, pz);
+        add(inner, new THREE.ConeGeometry(.12, .28, 4), paint(color, .35), 0, -.44, -.34).rotation.x = Math.PI;
+      });
+      g.scale.setScalar(size);
+      g.position.set(bx, y, bz + dz);
+      return { g, y };
+    });
+    animations.push((t, st) => talk.forEach(({ g, y }, i) => {
+      g.position.y = y + Math.sin(t * (isUsing(st, "engagement", "tool") ? 4 : 1.2) + i * 2) * .1;
+    }));
+    /* yordam peshtaxtasi va quloqchinlar */
+    const cx = o + s * 4.8, cz = z + 4.6;
+    box(deco, 1, 1.15, 3.4, white, cx, .58, cz, .12);
+    box(deco, 1.2, .1, 3.55, walnut, cx, 1.2, cz, .045);
+    for (let i = -1; i <= 1; i++) {
+      cyl(deco, .16, .18, .06, black, cx, 1.28, cz + i * 1.05);
+      cyl(deco, .03, .03, .55, steel, cx, 1.55, cz + i * 1.05);
+      add(deco, new THREE.TorusGeometry(.26, .045, 10, 28, Math.PI), black, cx, 1.85, cz + i * 1.05);
+      for (const side of [-1, 1]) cyl(deco, .11, .11, .13, paint(0x58f0a6, .4), cx + side * .26, 1.83, cz + i * 1.05).rotation.z = Math.PI / 2;
+    }
+    /* qo'ng'iroq: shoshilinch xabar bo'lsa chayqaladi */
+    const nx = o - s * 3, nz = z + 13.2;
+    cyl(deco, .4, .5, .14, black, nx, .07, nz);
+    cyl(deco, .05, .05, 2, steel, nx, 1.1, nz);
+    const bell = moving((g) => {
+      cyl(g, .18, .46, .6, paint(0xffd45e, .2, .85), 0, -.3, 0);
+      ball(g, .2, paint(0xffd45e, .2, .85), 0, 0, 0);
+      ball(g, .1, walnut, 0, -.66, 0);
+    });
+    bell.position.set(nx, 2.55, nz);
+    animations.push((t, st) => { bell.rotation.z = st.agents.engagement.alerts > 0 ? Math.sin(t * 8) * .3 : 0; });
+    board(3, 2, "MULOQOT TARTIBI", "#17784e", (ctx) => {
+      ["1. Salomlashish", "2. Savolni aniqlash", "3. Aniq javob", "4. Aloqa so'rash"].forEach((line, i) => text(ctx, line, 40, 112 + i * 50, "#1a2140", 32, "left", 700));
+    }, o + s * 1, z + 13.5, { base: .5 });
+    beanbag(o + s * 4, z + 13, 0x22a56c);
+    plant(o + s * 5.2, z + 1.6, 1.2);
+  }
+
+  /* ===== SAVDO: sotuv agenti ===== */
+  {
+    const { o, s, z } = half("sales");
+    /* sotuv voronkasi va aylanuvchi tanga */
+    const fx = o + s * 4.4, fz = z + 9.6;
+    [[1.1, 2.55], [.86, 2.05], [.62, 1.55], [.4, 1.05]].forEach(([r, y], i) => {
+      cyl(deco, r, r - .2, .42, paint([0x2f7d46, 0x58a83c, 0x8fcf44, 0xb6e35a][i], .35, .2), fx, y, fz);
+    });
+    cyl(deco, .1, .1, .8, steel, fx, .5, fz);
+    cyl(deco, .65, .75, .14, black, fx, .07, fz);
+    const coin = moving((g) => {
+      cyl(g, .34, .34, .08, paint(0xffd45e, .2, .85), 0, 0, 0).rotation.x = Math.PI / 2;
+      cyl(g, .22, .22, .1, paint(0xe0a92c, .25, .85), 0, 0, 0).rotation.x = Math.PI / 2;
+    });
+    coin.position.set(fx, 3.35, fz);
+    animations.push((t, st) => {
+      coin.rotation.y = t * (isUsing(st, "sales", "tool") ? 5 : 1);
+      coin.position.y = 3.35 + Math.sin(t * 2) * .09;
+    });
+    /* safar anjomlari: pasportlar stoli va chamadonlar */
+    const tx = o + s * 4.7, tz = z + 4.6;
+    box(deco, 1.3, .1, 2.2, walnut, tx, 1, tz, .045);
+    for (const side of [-1, 1]) box(deco, 1, .95, .1, black, tx, .48, tz + side * .95, .03);
+    for (let i = 0; i < 3; i++) box(deco, .42, .07, .58, paint(0x1f6b46, .5), tx - .25 + i * .06, 1.09 + i * .075, tz - .5, .02);
+    box(deco, .7, .45, .6, black, tx, 1.28, tz + .5, .07);
+    still(box(deco, .03, .2, .4, lit(0x58f0a6, .9), tx - s * .36, 1.34, tz + .5, .01));
+    suitcase(deco, o + s * 2.6, 0, z + 13.2, 0x2f6fd1, .3);
+    suitcase(deco, o + s * 3.7, 0, z + 13.4, 0xd9534f, -.2);
+    suitcase(deco, o + s * 4.7, 0, z + 13, 0xf2b33d, .5);
+    board(3.3, 2.1, "LIDDAN SOTUVGACHA", "#2c6b26", (ctx) => {
+      [["Yangi", "#8fd0ff"], ["Aloqa", "#ffd45e"], ["Sotuv", "#8fe06a"]].forEach(([name, color], i) => {
+        text(ctx, name, 87 + i * 160, 108, "#1a2140", 32, "center", 800);
+        for (let j = 0; j < 3 - i; j++) panel(ctx, 20 + i * 160, 136 + j * 56, 134, 44, 10, color);
+      });
+    }, o - s * 1.6, z + 13.5, { base: .45 });
+    /* umra safari plakati */
+    poster(2.4, 2.9, 300, 362, (ctx, w, h) => {
+      const g = ctx.createLinearGradient(0, 0, 0, h);
+      g.addColorStop(0, "#0f2c5c"); g.addColorStop(1, "#e99a4f");
+      ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+      text(ctx, "UMRA", w / 2, 56, "#ffffff", 66, "center", 800);
+      text(ctx, "Muhtasham Travel", w / 2, 106, "#ffe2b0", 28);
+      ctx.fillStyle = "#101a30";
+      ctx.fillRect(60, 270, 180, 92); ctx.beginPath(); ctx.arc(150, 272, 62, Math.PI, 0); ctx.fill(); ctx.fillRect(147, 190, 6, 24);
+      for (const mx of [34, 266]) { ctx.fillRect(mx - 9, 170, 18, 192); shape(ctx, [[mx - 14, 170], [mx + 14, 170], [mx, 132]], "#101a30"); ctx.fillRect(mx - 16, 226, 32, 8); }
+    }, o + s * 5, z + 1.4, { turn: -s * .5, base: .6 });
+    plant(o - s * 4.4, z + 13.4, 1.1, terracotta);
+  }
+
+  /* ===== TAHLIL: tahlil agenti ===== */
+  {
+    const { o, s, z } = half("analytics");
+    /* uch o'lchamli ustunli diagramma */
+    const bx = o + s * 4.5, bz = z + 9.6;
+    box(deco, 1, .34, 2.8, black, bx, .17, bz, .08);
+    const columns = [0, 1, 2, 3, 4].map((i) => {
+      const bar = box(scene, .55, 1, .38, lit([0x2f8fe6, 0x43e8ff, 0x2f8fe6, 0x58f0a6, 0x43e8ff][i], .35), bx, 1, bz - 1.02 + i * .51, .05);
+      bar.castShadow = false;
+      return bar;
+    });
+    animations.push((t, st) => columns.forEach((bar, i) => {
+      const tall = .7 + i * .3 + Math.sin(t * (isUsing(st, "analytics", "tool") ? 2.5 : .5) + i * 1.7) * .32;
+      bar.scale.y = tall;
+      bar.position.y = .34 + tall / 2;
+    }));
+    /* doiraviy diagramma stoli */
+    const px = o + s * 4.4, pz = z + 4.6;
+    cyl(deco, 1.35, 1.35, .1, white, px, .95, pz);
+    cyl(deco, .14, .2, .9, black, px, .47, pz);
+    cyl(deco, .7, .8, .06, black, px, .03, pz);
+    [[0, 2.5, 0x2f8fe6, .34], [2.5, 1.8, 0x58f0a6, .5], [4.3, 1.98, 0xffd45e, .24]].forEach(([start, length, color, height]) => {
+      add(deco, new THREE.CylinderGeometry(1, 1, height, 32, 1, false, start, length), paint(color, .4), px, 1 + height / 2, pz);
+    });
+    board(3.4, 2.1, "O'LCHA VA SOLISHTIR", "#146a83", (ctx) => {
+      ctx.strokeStyle = "#c2c8da"; ctx.lineWidth = 2;
+      for (let y = 110; y <= 290; y += 45) { ctx.beginPath(); ctx.moveTo(30, y); ctx.lineTo(480, y); ctx.stroke(); }
+      ctx.strokeStyle = "#2f8fe6"; ctx.lineWidth = 9; ctx.lineJoin = ctx.lineCap = "round";
+      ctx.beginPath(); [270, 235, 250, 190, 205, 150, 118].forEach((y, i) => (i ? ctx.lineTo(40 + i * 71, y) : ctx.moveTo(40, y))); ctx.stroke();
+    }, o - s * 2.8, z + 13.5, { turn: s * .15, base: .45 });
+    for (let i = 0; i < 2; i++) {
+      box(deco, .85, 2.2, .9, black, o + s * (3 + i), 1.1, z + 13.6, .07);
+      still(box(deco, .55, .06, .03, lit(0x43e8ff, 1.2), o + s * (3 + i), 1.7, z + 14.07, .01));
+    }
+    beanbag(o + s * .4, z + 13.2, 0x1f8fae);
+    plant(o + s * 5.2, z + 1.6, 1.2);
+  }
+
+  /* ===== TAHLIL: strategiya agenti ===== */
+  {
+    const { o, s, z } = half("strategy");
+    /* shaxmat stoli */
+    const cx = o + s * 4.3, cz = z + 9.6;
+    cyl(deco, .12, .12, .9, black, cx, .45, cz);
+    cyl(deco, .6, .66, .06, black, cx, .03, cz);
+    box(deco, 1.8, .1, 1.8, walnut, cx, .94, cz, .04);
+    for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) still(box(deco, .2, .012, .2, (i + j) % 2 ? white : bezel, cx - .7 + i * .2, .996, cz - .7 + j * .2, .003));
+    for (const [i, j, light] of [[0, 1, 1], [1, 0, 1], [3, 2, 1], [4, 1, 1], [5, 5, 0], [6, 7, 0], [4, 6, 0], [7, 4, 0]]) {
+      const x = cx - .7 + i * .2, pz = cz - .7 + j * .2, m = light ? white : paint(0x1f7d74, .3, .2);
+      cyl(deco, .04, .08, .26, m, x, 1.13, pz);
+      ball(deco, .062, m, x, 1.29, pz);
+    }
+    chair(cx, cz - 1.6, 0, 0x1f7d74);
+    chair(cx, cz + 1.6, Math.PI, 0x1f7d74);
+    board(3.6, 2.3, "STRATEGIYA", "#155a54", (ctx) => {
+      [["Maqsad", 40, 110], ["Tajriba", 300, 110], ["Natija", 300, 240], ["Xulosa", 40, 240]].forEach(([name, x, y]) => {
+        panel(ctx, x, y, 200, 74, 14, "#e3f6f3", "#1f7d74", 5);
+        text(ctx, name, x + 100, y + 39, "#12403c", 36, "center", 800);
+      });
+      for (const [x, y, a] of [[270, 147, 0], [400, 212, Math.PI / 2], [270, 277, Math.PI], [140, 212, -Math.PI / 2]]) {
+        ctx.save(); ctx.translate(x, y); ctx.rotate(a); shape(ctx, [[-18, -14], [18, 0], [-18, 14]], "#e0674f"); ctx.restore();
+      }
+    }, o + s * 4.8, z + 4.4, { turn: -s * 1.05, base: .6 });
+    /* nishon va o'q */
+    const tx = o - s * 2.6, tz = z + 13.3;
+    tripod(tx, tz, 1.4);
+    [[.9, 0xe0483a], [.68, 0xffffff], [.46, 0xe0483a], [.24, 0xffffff]].forEach(([r, color], i) => { cyl(deco, r, r, .1 + i * .02, paint(color, .5), tx, 2.1, tz).rotation.x = Math.PI / 2; });
+    cyl(deco, .03, .03, .9, walnut, tx, 2.1, tz + .5).rotation.x = Math.PI / 2;
+    add(deco, new THREE.ConeGeometry(.12, .24, 4), paint(0x43e8ff, .4), tx, 2.1, tz + 1).rotation.x = Math.PI / 2;
+    /* teleskop */
+    const sx = o + s * 2.2, sz = z + 13.2;
+    tripod(sx, sz, 1.5);
+    cyl(deco, .19, .13, 1.6, paint(0x1f7d74, .3, .5), sx, 1.75, sz).rotation.z = s * 1.15;
+    plant(o + s * 5.2, z + 13.4, 1.2, terracotta);
+  }
+
+  /* ===== TELEGRAM: Ace — aeroport burchagi ===== */
+  {
+    const { o, s, z } = half("ace");
+    /* pasport skaneri */
+    const px = o + s * 4.2, pz = z + 9.6;
+    box(deco, 1.4, .1, 1.7, oak, px, 1.05, pz, .045);
+    box(deco, 1, 1, 1.2, paint(0x1f4f8f, .5, .25), px, .5, pz, .08);
+    box(deco, 1, .2, 1.2, white, px, 1.2, pz, .07);
+    box(deco, .8, .02, .95, bezel, px, 1.31, pz, .008);
+    const laser = box(scene, .76, .03, .05, lit(0x4dffb0, 2), px, 1.34, pz, .012);
+    animations.push((t, st) => { laser.visible = st.agents.ace.active === "scanner"; laser.position.z = pz + Math.sin(t * 3) * .4; });
+    /* yuk lentasi: Ace ishlayotganda chamadonlar yuradi */
+    const bx = o + s * 5.1, bz = z + 5.2;
+    box(deco, 1.1, .55, 5, steel, bx, .28, bz, .08);
+    box(deco, .85, .05, 4.8, bezel, bx, .58, bz, .02);
+    const bags = [0x2f6fd1, 0xd9534f, 0xf2b33d].map((color) => moving((g) => suitcase(g, 0, 0, 0, color, Math.PI / 2)));
+    animations.push((t, st) => bags.forEach((bag, i) => {
+      bag.scale.setScalar(.8);
+      bag.position.set(bx, .6, bz - 2 + ((t * (st.agents.ace.online ? .45 : 0) + i * 1.4) % 4.1));
+    }));
+    /* samolyot maketi */
+    const ax = o - s * 2.4, az = z + 13.2;
+    cyl(deco, .45, .55, .14, black, ax, .07, az);
+    cyl(deco, .05, .05, 1.5, steel, ax, .85, az);
+    cyl(deco, .24, .24, 2.2, white, ax, 1.8, az).rotation.z = Math.PI / 2;
+    ball(deco, .24, white, ax + 1.1, 1.8, az);
+    add(deco, new THREE.ConeGeometry(.24, .6, 24), white, ax - 1.4, 1.8, az).rotation.z = Math.PI / 2;
+    box(deco, .5, .07, 2.6, paint(0x2f8fe6, .35, .3), ax, 1.76, az, .03);
+    box(deco, .35, .06, 1, paint(0x2f8fe6, .35, .3), ax - 1.2, 1.82, az, .025);
+    box(deco, .4, .6, .07, paint(0x2f8fe6, .35, .3), ax - 1.25, 2.15, az, .03);
+    /* ro'yxatga olish peshtaxtasi */
+    poster(2.8, 1, 420, 150, (ctx, w, h) => {
+      ctx.fillStyle = "#123f78"; ctx.fillRect(0, 0, w, h);
+      text(ctx, "RO'YXATGA OLISH", w / 2, 54, "#ffffff", 42, "center", 800);
+      text(ctx, "✈  REYSLAR", w / 2, 110, "#9ee0ff", 32);
+    }, o + s * 2, z + 13.6, { base: 1.3 });
+    box(deco, 2.9, 1.1, .8, white, o + s * 2, .55, z + 13.1, .1);
+    plant(o + s * 4.8, z + 13.4, 1.1);
+  }
+
+  /* ===== TELEGRAM: Agent Hunter — kuzatuv burchagi ===== */
+  {
+    const { o, s, z } = half("hunter");
+    /* nashr antennasi */
+    const ax = o + s * 4.4, az = z + 9.6;
+    cyl(deco, .55, .75, .26, black, ax, .13, az);
+    cyl(deco, .09, .16, 2.6, steel, ax, 1.45, az);
+    for (const y of [.9, 1.6, 2.3]) add(deco, new THREE.TorusGeometry(.24, .03, 8, 24), black, ax, y, az).rotation.x = Math.PI / 2;
+    const beacon = ball(scene, .27, new THREE.MeshStandardMaterial({ color: 0x43e8ff, emissive: 0x43e8ff, emissiveIntensity: 1.5 }), ax, 2.95, az);
+    beacon.castShadow = false;
+    const waves = [0, 1, 2].map(() => {
+      const wave = add(scene, new THREE.TorusGeometry(1.2, .03, 8, 48), new THREE.MeshBasicMaterial({ color: 0x43e8ff, transparent: true }), ax, 2.95, az);
+      wave.rotation.x = Math.PI / 2; wave.castShadow = false;
+      return wave;
+    });
+    /* sun'iy yo'ldosh likopchasi */
+    const dx = o + s * 4.6, dz = z + 4.8;
+    cyl(deco, .6, .75, .3, black, dx, .15, dz);
+    cyl(deco, .12, .12, 1.4, steel, dx, 1, dz);
+    const dish = moving((g) => {
+      add(g, new THREE.SphereGeometry(1.1, 32, 14, 0, Math.PI * 2, 0, .85), paint(0xeef0f6, .35, .3, { side: THREE.DoubleSide }), 0, 0, .95).rotation.x = -Math.PI / 2;
+      cyl(g, .03, .03, .85, black, 0, 0, .3).rotation.x = Math.PI / 2;
+      ball(g, .1, lit(0xb98cff, 1.2), 0, 0, .75);
+    });
+    dish.position.set(dx, 2.2, dz);
+    animations.push((t, st) => {
+      dish.rotation.set(-.35, -s * .5 + (st.agents.hunter.online ? Math.sin(t * .6) * .5 : 0), 0);
+      beacon.material.emissiveIntensity = st.agents.hunter.online ? 1.5 : .1;
+      waves.forEach((wave, i) => {
+        const k = (t * 1.1 + i / 3) % 1;
+        wave.visible = st.agents.hunter.active === "publish";
+        wave.scale.setScalar(.3 + k * 1.1); wave.material.opacity = 1 - k;
+      });
+    });
+    /* rad etilganlar qutisi */
+    const tx = o + s * 2.2, tz = z + 13.2;
+    cyl(deco, .5, .4, 1, paint(0xb93a54, .32, .55), tx, .5, tz);
+    const lid = cyl(scene, .58, .58, .12, paint(0xff7d92, .28, .55), tx, 1.07, tz);
+    lid.castShadow = false;
+    animations.push((t, st) => {
+      const open = st.agents.hunter.active === "trash" ? Math.abs(Math.sin(t * 4)) : 0;
+      lid.position.y = 1.07 + open * .35; lid.rotation.z = -open * .35;
+    });
+    /* gazeta taxlamlari va qog'oz samolyotcha */
+    for (const [dxx, n] of [[3.6, 7], [4.6, 4]]) for (let i = 0; i < n; i++) box(deco, .8, .11, .6, i % 2 ? white : paint(0xc9ced9, .8), o + s * dxx, .07 + i * .115, z + 13.4, .02).rotation.y = (i % 3 - 1) * .1;
+    const paper = moving((g) => {
+      for (const side of [-1, 1]) add(g, new THREE.ConeGeometry(.28, 1, 3), paint(0x6fc3ff, .4, .1, { side: THREE.DoubleSide }), side * .12, 0, 0).rotation.set(Math.PI / 2, side * .5, 0);
+    });
+    animations.push((t) => {
+      paper.position.set(o + Math.cos(t * .5) * 2.4, 4.6 + Math.sin(t * 1.3) * .25, z + 11 + Math.sin(t * .5) * 2);
+      paper.rotation.y = -t * .5;
+    });
+    sofa(o - s * 2.2, z + 13.6, Math.PI, 0x5a46a8, 2.8);
+    plant(o + s * 5.2, z + 1.6, 1.2, terracotta);
+  }
+
+  mergeStatic(deco);
+  mergeStatic(frontFrames);
 
   /* ---------- yorug'lik ---------- */
-  scene.add(new THREE.HemisphereLight(0xdfe9ff, 0x3d3150, 1));
-  const sun = new THREE.DirectionalLight(0xffedd6, 2.15);
-  sun.position.set(7, 15, 10);
+  scene.add(new THREE.HemisphereLight(0xeaf2ff, 0x8a7560, 1.05));
+  const sun = new THREE.DirectionalLight(0xfff0da, 1.9);
+  sun.position.set(18, 34, 26);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
-  Object.assign(sun.shadow.camera, { left: -15, right: 15, top: 12, bottom: -12, near: 1, far: 45 });
-  sun.shadow.bias = -.0003; sun.shadow.normalBias = .03; sun.shadow.radius = 4;
+  sun.shadow.mapSize.set(4096, 4096);
+  Object.assign(sun.shadow.camera, { left: -46, right: 46, top: 30, bottom: -30, near: 1, far: 100 });
+  sun.shadow.bias = -.0003; sun.shadow.normalBias = .04; sun.shadow.radius = 3;
   scene.add(sun);
-  const fill = new THREE.DirectionalLight(0x8fb8ff, .6);
-  fill.position.set(-9, 7, 6);
+  const fill = new THREE.DirectionalLight(0xaecbff, .45);
+  fill.position.set(-24, 14, 12);
   scene.add(fill);
-  const zone = (color, x) => { const l = new THREE.PointLight(color, 0, 17, 1.4); l.position.set(x, 4.2, -1.2); scene.add(l); return l; };
-  const aceLight = zone(0x55bbff, -6), hunterLight = zone(0xb37dff, 6);
-  animations.push((t, s) => {
-    aceLight.intensity += ((s.ace.online ? 19 : 4) - aceLight.intensity) * .06;
-    hunterLight.intensity += ((s.hunter.online ? 19 : 4) - hunterLight.intensity) * .06;
-  });
 
   let drawn = -1;
   return {
     update(t, state) {
+      front.visible = !state.cutaway;
       for (const animate of animations) animate(t, state);
-      if (t - drawn < .09) return;
+      if (t - drawn < .1) return;
       drawn = t;
       for (const draw of screens) draw(t, state);
     },
