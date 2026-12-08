@@ -167,6 +167,20 @@ class Muhtasham(unittest.TestCase):
             self.assertIn("19:05", self.links.report("ceo", "e'tibor")[1]["reply"])
             self.assertIn("faqat hisobot", self.links.report("publishing", "hozir nashr qil")[1]["reply"])
 
+    def test_goal_and_agent_messages(self):
+        self.links.results["muhtasham"] = ("ok", {
+            **self.STATUS,
+            "goal": {"followers": {"current": 6300, "target": 15000, "deadline": "31.12", "days_left": 22,
+                                   "needed_per_day": 396, "growth_per_day": 4.5, "today_gain": 7}, "views": None},
+            "messages": [{"id": "1", "at": 1, "from": "ceo", "to": "publishing", "text": "Video kerak"}, "buzuq"],
+        }, server.time.monotonic())
+        data = server.build_status(server.ProcessWatcher(), self.links)["muhtasham"]
+        self.assertEqual((len(data["messages"]), data["goal"]["followers"]["target"]), (1, 15000))
+        goal = self.links.report("ceo", "maqsad")[1]["reply"]
+        self.assertIn("kuniga +396", goal)
+        self.assertIn("+4.5", goal)
+        self.assertIn("Video kerak", self.links.report("publishing", "xabarlar")[1]["reply"])
+
     def test_unlinked_and_unreachable(self):
         self.links.results["muhtasham"] = ("denied", {}, server.time.monotonic())
         self.assertEqual(self.links.report("ceo", "holat"), (502, {"error": "denied"}))

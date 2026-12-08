@@ -299,6 +299,7 @@ def agent_status(name: str, watcher: ProcessWatcher, links: AgentLinks) -> dict:
 def muhtasham_status(links: AgentLinks) -> dict:
     state, remote = links.snapshot("muhtasham")
     agents = remote.get("agents")
+    goal, messages = remote.get("goal"), remote.get("messages")
     return {
         "link": state,
         "online": state == "ok" and bool(remote.get("polling")),
@@ -306,6 +307,9 @@ def muhtasham_status(links: AgentLinks) -> dict:
         "version": remote.get("version"),
         "agents": [a for a in agents if isinstance(a, dict) and a.get("key") in muhtasham.KEYS]
         if isinstance(agents, list) else [],
+        "goal": goal if isinstance(goal, dict) else {},
+        "messages": [m for m in messages if isinstance(m, dict) and isinstance(m.get("text"), str)]
+        if isinstance(messages, list) else [],
     }
 
 

@@ -76,6 +76,13 @@ body { padding-bottom: env(safe-area-inset-bottom); }
 .kpi strong { display: block; font-size: 27px; line-height: 1.2; }
 .kpi small { color: var(--muted); font-size: 11.5px; }
 .kpi.alert { --accent: #ff5470; }
+.goal { margin-bottom: 12px; padding: 10px 14px 11px; background: linear-gradient(180deg, var(--panel-2), var(--panel)); border: 1px solid var(--line); border-radius: 14px; }
+.goal[hidden] { display: none; }
+.goal-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 14px; font-weight: 700; }
+.goal-head strong { font-size: 18px; color: #ffd45e; }
+.goal-bar { height: 10px; margin: 7px 0 6px; background: #2a3352; border-radius: 5px; overflow: hidden; }
+.goal-bar i { display: block; height: 100%; background: #ffd45e; border-radius: 5px; }
+.goal small { color: var(--muted); font-size: 12px; }
 
 /* ---------- 3D va suhbat ---------- */
 .workspace { display: grid; grid-template-columns: minmax(0, 1fr) clamp(300px, 22vw, 400px); gap: 12px; height: clamp(560px, calc(100vh - 205px), 980px); }

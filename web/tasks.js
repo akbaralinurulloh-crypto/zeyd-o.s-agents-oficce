@@ -59,6 +59,14 @@ export function muhtashamEvent(key, e) {
   return [task("desk", "type", e.text, 5), task("tool", pose, e.text, 5, prop)];
 }
 
+/* Agentlar daftaridagi haqiqiy xabar: yuboruvchi qabul qiluvchining stoliga borib aytadi. */
+export function messageTask(key, message, toName) {
+  if (message.from === "owner") return task("desk", "idle", `Sizdan: ${message.text}`, 7, "phone");
+  if (message.to === "owner") return task("chat", "talk", `Sizga: ${message.text}`, 8);
+  if (message.to === "all" || message.to === key || !toName) return task("board", "point", `Jamoaga: ${message.text}`, 7);
+  return task(`visit_${message.to}`, "talk", `${toName}: ${message.text}`, 8);
+}
+
 /* Hozir ham davom etayotgan ish va sizdan kutilayotgan narsa. */
 export function muhtashamPending(key, data) {
   const [pose, prop] = WORK[key];

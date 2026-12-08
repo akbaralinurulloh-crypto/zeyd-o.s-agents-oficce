@@ -53,6 +53,14 @@ function stationsFor(agent) {
   return spots;
 }
 export const STATIONS = Object.fromEntries(AGENTS.map((agent) => [agent.key, stationsFor(agent)]));
+/* Agentlar o'zaro xabari: boshqa agentning stoli oldiga borib gapiradi. */
+for (const agent of AGENTS) {
+  for (const other of AGENTS) {
+    if (agent === other) continue;
+    const desk = STATIONS[other.key].desk;
+    STATIONS[agent.key][`visit_${other.key}`] = { x: desk.x - other.side * .3, z: desk.z + 2.5, face: Math.PI, arm: "R" };
+  }
+}
 
 const roomAt = (p) => (Math.abs(p.z) < HALL ? null : ROOMS.find((r) => r.row === (p.z > 0 ? 1 : 0) && Math.abs(p.x - roomX(r)) <= ROOM_W / 2));
 
@@ -355,11 +363,11 @@ export function buildOffice(scene) {
     }
   }
   /* Oyoqli plakat: matn va shakllar tiniq, son yozilmaydi. */
-  function poster(w, h, px, py, draw, x, z, { turn = 0, base = .9 } = {}) {
+  function poster(w, h, px, py, draw, x, z, { turn = 0, base = .9, key = () => 1 } = {}) {
     const g = group(scene, x, 0, z, turn);
     still(box(g, w + .16, h + .16, .1, black, 0, base + h / 2, 0, .04));
     for (const side of [-1, 1]) { still(box(g, .09, base + .1, .09, black, side * w * .36, (base + .1) / 2, 0, .03)); still(box(g, .12, .07, .75, black, side * w * .36, .035, 0, .025)); }
-    screen(g, w, h, px, py, (ctx) => draw(ctx, px, py), 0, base + h / 2, .06, { key: () => 1 });
+    screen(g, w, h, px, py, (ctx, t, s) => draw(ctx, px, py, s), 0, base + h / 2, .06, { key });
   }
 
   /* ---------- pol, devor, yo'lak ---------- */
@@ -426,7 +434,8 @@ export function buildOffice(scene) {
       const wide = figures.length === 3 && i === 2;
       const x = wide ? 16 : 16 + (i % 2) * 308, y = 104 + Math.floor(i / 2) * 124;
       panel(ctx, x, y, wide ? 608 : 300, 116, 18, "#1b2850");
-      text(ctx, shown(value), x + 18, y + 40, "#ffffff", 68, "left", 800);
+      const size = shown(value).length > 12 ? 31 : shown(value).length > 7 ? 40 : 68;   // so'zli qiymat sig'sin
+      text(ctx, shown(value), x + 18, y + 40, "#ffffff", size, "left", 800);
       text(ctx, label, x + 18, y + 92, "#c3cdec", 32, "left", 600);
     });
     if (state.line) text(ctx, clip(state.line, 40), 320, 374, agent.color, 29, "center", 700);
@@ -568,7 +577,7 @@ export function buildOffice(scene) {
     scene.add(ring);
     animations.push((t, st) => {
       const active = st.agents[agent.key].active;
-      const at = ["coffee", "chat", "rest", "sofa", "middle", "mate"].includes(active) || String(active).startsWith("tour_") ? null : STATIONS[agent.key][active];
+      const at = ["coffee", "chat", "rest", "sofa", "middle", "mate"].includes(active) || /^(tour|visit)_/.test(String(active)) ? null : STATIONS[agent.key][active];
       ring.visible = Boolean(at) && st.agents[agent.key].online;
       if (at) ring.position.set(at.x, .045, at.z);
       ring.scale.setScalar(1 + Math.sin(t * 4) * .05);
@@ -588,10 +597,10 @@ export function buildOffice(scene) {
     ctx.fillStyle = color; ctx.fillRect(0, 0, w, 74);
     text(ctx, value, w / 2, 40, "#ffffff", 40, "center", 800);
   };
-  const board = (w, h, title, color, body, x, z, options) => poster(w, h, w * 150, h * 150, (ctx, px, py) => {
+  const board = (w, h, title, color, body, x, z, options) => poster(w, h, w * 150, h * 150, (ctx, px, py, s) => {
     ctx.fillStyle = "#f6f3ec"; ctx.fillRect(0, 0, px, py);
     heading(ctx, px, title, color);
-    body(ctx, px, py);
+    body(ctx, px, py, s);
   }, x, z, options);
 
   /* ===== CEO ===== */
@@ -652,11 +661,20 @@ export function buildOffice(scene) {
     coffeeTable(o - .6, z + 12.2);
     lamp(o - 4.2, z + 14.2);
     plant(o + 2.4, z + 14, 1.2);
-    board(3.4, 2.1, "BOSH MAQSAD", "#8a6b1f", (ctx, w) => {
-      text(ctx, "Haqiqiy lid", w / 2, 140, "#1a2140", 52, "center", 800);
-      text(ctx, "va haqiqiy sotuv", w / 2, 202, "#1a2140", 44, "center", 700);
-      text(ctx, "Muhtasham Travel", w / 2, 272, "#6b7390", 30);
-    }, meet + 3.6, z + 13.4, { turn: -.3, base: .6 });
+    board(3.4, 2.1, "BOSH MAQSAD", "#8a6b1f", (ctx, w, h, s) => {
+      const f = s?.agents.ceo.goal?.followers;
+      if (!f || f.current == null) {
+        text(ctx, "Haqiqiy lid", w / 2, 140, "#1a2140", 52, "center", 800);
+        text(ctx, "va haqiqiy sotuv", w / 2, 202, "#1a2140", 44, "center", 700);
+        text(ctx, "Muhtasham Travel", w / 2, 272, "#6b7390", 30);
+        return;
+      }
+      text(ctx, `${f.current} / ${f.target}`, w / 2, 130, "#1a2140", 56, "center", 800);
+      text(ctx, `obunachi · ${f.deadline} gacha`, w / 2, 180, "#4a5272", 30);
+      panel(ctx, 30, 210, w - 60, 30, 15, "#d9d3c4");
+      panel(ctx, 30, 210, Math.max(30, (w - 60) * Math.min(f.current / f.target, 1)), 30, 15, "#8a6b1f");
+      text(ctx, `kuniga +${f.needed_per_day} kerak`, w / 2, 278, "#1a2140", 32, "center", 700);
+    }, meet + 3.6, z + 13.4, { turn: -.3, base: .6, key: (s) => JSON.stringify(s.agents.ceo.goal?.followers ?? null) });
     plant(meet - 4, z + 13.6, 1.2, terracotta);
   }
 

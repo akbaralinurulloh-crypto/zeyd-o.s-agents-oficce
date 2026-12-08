@@ -77,6 +77,9 @@ qayta joylanishi mumkin. Volume ulang va `DRY_RUN=true` qiling.
 
 Ulanmagan agent uchun «—» va «ulanmagan» yoziladi. O'ylab topilgan ma'lumot ko'rsatilmaydi.
 
+Muhtashamdan yana: obunachi maqsadi (ofis ustidagi panel va CEO taxtasi) va agentlarning o'zaro xabarlari —
+yuboruvchi agent qabul qiluvchining stoliga borib aytadi. Mijoz ismi, raqami va xabar matni ofisga kelmaydi.
+
 ## Suhbat
 - **Ace** tayyor so'rovlarga javob beradi: holat, reyslar, hisobot, komissiya, arizalar, tekshir. Hech narsani o'zgartirmaydi.
 - **Agent Hunter** Telegramdagi admin suhbati bilan bir xil. Jonli rejimni yoqish, postni joylash va jonli rejimda

@@ -5,7 +5,7 @@ const KEYS = AGENTS.map((a) => a.key);
 const REPORT_CHIPS = [["Holat", "holat"], ["Faoliyat", "faoliyat"], ["E'tibor", "e'tibor"]];
 
 const CHIPS = {
-  ...Object.fromEntries(MUHTASHAM.map((key) => [key, REPORT_CHIPS])),
+  ...Object.fromEntries(MUHTASHAM.map((key) => [key, [...REPORT_CHIPS, ["Xabarlar", "xabarlar"], ...(key === "ceo" ? [["Maqsad", "maqsad"]] : [])]])),
   ace: [["Holat", "holat"], ["Reyslar", "reyslar"], ["Hisobot", "hisobot"], ["Komissiya", "komissiya"],
     ["Arizalar", "arizalar"], ["Tekshir", "tekshir"]],
   hunter: [["Holat", "/status"], ["Hisobot", "/report"], ["Oxirgi postlar", "/last 10"], ["Manbalar", "/sources"],

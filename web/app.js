@@ -1,7 +1,7 @@
 /* Dashboard: serverdan haqiqiy holatni oladi va bo'limlarga tarqatadi; 3D ofis va suhbatni bog'laydi. */
 import { createOffice } from "./office3d.js";
 import { portraits } from "./characters3d.js";
-import { aceTask, hunterTasks, muhtashamEvent, muhtashamPending } from "./tasks.js";
+import { aceTask, hunterTasks, muhtashamEvent, muhtashamPending, messageTask } from "./tasks.js";
 import { createChat } from "./chat.js";
 import { renderReports, element } from "./reports.js";
 import { renderConnections, LINK_TEXT } from "./connections.js";
@@ -281,8 +281,41 @@ function applyHunter(data) {
 
 const figureOf = (agent, label) => agent?.figures?.find(([name]) => name === label)?.[1] ?? null;
 
-function applyMuhtasham(block) {
+const DAY = 24 * 3600;
+const receiver = (m) => (m.from === "owner" ? "Sizdan" : m.to === "owner" ? "Sizga" : BY_KEY[m.to] ? `${BY_KEY[m.to].name} uchun` : "Jamoaga");
+/* Xabarni kim "o'ynaydi": yuboruvchi agent, egasidan kelsa qabul qiluvchi. */
+const speaker = (m) => (MUHTASHAM.includes(m.from) ? m.from : MUHTASHAM.includes(m.to) ? m.to : "ceo");
+
+const amount = (value) => (value == null ? "—" : Number(value).toLocaleString("ru-RU"));
+let goalDrawn = "";
+function renderGoal(goal) {
+  const signature = JSON.stringify(goal || null);
+  if (signature === goalDrawn) return;
+  goalDrawn = signature;
+  const box = $("#goal");
+  const f = goal?.followers;
+  box.hidden = !f || f.current == null;
+  if (box.hidden) return;
+  const share = Math.min(100, f.current / f.target * 100);
+  const head = element("div", "goal-head");
+  head.append(element("span", "", `🎯 Maqsad: ${f.deadline} gacha ${amount(f.target)} obunachi`),
+    element("strong", "", `${amount(f.current)} · ${share.toFixed(0)}%`));
+  const bar = element("div", "goal-bar");
+  const fill = element("i");
+  fill.style.width = `${share}%`;
+  bar.append(fill);
+  const facts = [`kerak: kuniga +${amount(f.needed_per_day)}`,
+    f.growth_per_day == null ? "hozirgi sur'at: ma'lumot yetarli emas" : `hozirgi sur'at: kuniga ${f.growth_per_day > 0 ? "+" : ""}${f.growth_per_day}`,
+    f.today_gain == null ? null : `bugun: ${f.today_gain > 0 ? "+" : ""}${f.today_gain}`,
+    `${f.days_left} kun qoldi`,
+    goal.views ? `ko'rishlar: ${amount(goal.views.total)} / ${amount(goal.views.target)}` : null];
+  box.replaceChildren(head, bar, element("small", "", facts.filter(Boolean).join(" · ")));
+}
+
+function applyMuhtasham(block, now) {
   const linked = block.link === "ok";
+  const messages = linked ? block.messages || [] : [];
+  const news = freshEvents("messages", messages, (m) => m.id);
   const byKey = Object.fromEntries((linked ? block.agents : []).map((a) => [a.key, a]));
   const feed = [];
   for (const key of MUHTASHAM) {
@@ -290,12 +323,16 @@ function applyMuhtasham(block) {
     const events = data?.events || [];
     let mode = "offline";
     if (data) mode = !data.enabled ? "paused" : block.online ? "online" : "reader";
-    const own = events.map((e) => ({ agent: key, at: e.at, text: e.text }));
+    const mine = messages.filter((m) => speaker(m) === key);
+    const own = [...events.map((e) => ({ agent: key, at: e.at, text: e.text })),
+      ...mine.map((m) => ({ agent: key, at: m.at, text: `${receiver(m)}: ${m.text}` }))].sort((x, y) => (y.at || 0) - (x.at || 0));
+    const talk = (m) => messageTask(key, m, BY_KEY[m.to]?.name);
     office.update(key, {
       mode, alerts: data?.alerts || 0,
-      pending: data ? muhtashamPending(key, data) : [],
-      fresh: data ? freshEvents(key, events, (e) => e.id).flatMap((e) => muhtashamEvent(key, e)) : [],
-      board: data ? { figures: data.figures, line: data.notes?.[0] || events[0]?.text } : {},
+      pending: data ? [...muhtashamPending(key, data), ...mine.filter((m) => m.open && now - m.at < DAY).slice(0, 2).map(talk)] : [],
+      fresh: data ? [...news.filter((m) => speaker(m) === key).map(talk),
+        ...freshEvents(key, events, (e) => e.id).flatMap((e) => muhtashamEvent(key, e))] : [],
+      board: data ? { figures: data.figures, line: data.notes?.[0] || events[0]?.text, goal: key === "ceo" ? block.goal : undefined } : {},
     });
     const summary = !data ? LINK_TEXT[block.link] || block.link : data.enabled ? "Yoqilgan" : data.reason || "To'xtatilgan";
     const pill = mode === "reader" ? "◐ FON XIZMATI JIM" : null;
@@ -330,7 +367,8 @@ async function poll() {
     const block = data.muhtasham || { link: "off", agents: [] };   // eski server javobi
     const a = applyAce(data.ace, data.now);
     const h = applyHunter(data.hunter);
-    const m = applyMuhtasham(block);
+    const m = applyMuhtasham(block, data.now);
+    renderGoal(m.linked ? block.goal : null);
     const known = [a.problems, h.problems, m.problems].filter((x) => x != null);
     const from = (value, empty = "ulanmagan", filled = "Muhtasham") => [value, value == null ? empty : filled];
     renderKpis([

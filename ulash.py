@@ -90,7 +90,8 @@ def copy_token(name: str) -> None:
         sys.exit("Avval manzilni sozlang: python ulash.py muhtasham https://.../api")
     command = ["clip"] if sys.platform == "win32" else ["pbcopy"]
     subprocess.run(command, input=token.encode("ascii"), check=True)
-    print(f"✅ {TITLES[name]} kaliti nusxalandi. Server o'zgaruvchilariga OFFICE_TOKEN nomi bilan Ctrl+V qiling.")
+    where = f"agent serverida OFFICE_TOKEN, ofis (dashboard) serverida {name.upper()}_TOKEN"
+    print(f"✅ {TITLES[name]} kaliti nusxalandi. Ctrl+V qiling: {where}.")
 
 
 def copy_railway() -> None:
