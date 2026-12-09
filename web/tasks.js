@@ -60,6 +60,16 @@ export function muhtashamEvent(key, e) {
 }
 
 /* Agentlar daftaridagi haqiqiy xabar: yuboruvchi qabul qiluvchining stoliga borib aytadi. */
+/* Egasining buyrug'i: aytilgan agent mas'ul hamkasbiga boradi, mas'ul agent stolida bajaradi. */
+export function orderTasks(told, work, names) {
+  return work.flatMap((item) => {
+    const doing = task("desk", item.ok ? "type" : "alert", `Buyrug'ingiz: ${item.text}`, 12);
+    const own = [[item.agent, doing]];
+    return item.agent === told ? own
+      : [[told, task(`visit_${item.agent}`, "talk", `${names[item.agent]}: egasidan topshiriq bor`, 6)], ...own];
+  });
+}
+
 export function messageTask(key, message, toName) {
   if (message.from === "owner") return task("desk", "idle", `Sizdan: ${message.text}`, 7, "phone");
   if (message.to === "owner") return task("chat", "talk", `Sizga: ${message.text}`, 8);

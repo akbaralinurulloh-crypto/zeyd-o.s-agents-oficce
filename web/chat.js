@@ -12,10 +12,22 @@ const CHIPS = {
     ["Pauza", "/pause"], ["Davom", "/resume"], ["Sinov rejimi", "/dryrun on"], ["Jonli rejim", "/dryrun off"]],
 };
 
+/* Buyruq berish yoqilgan bo'lsa agent ostida chiqadigan tayyor buyruqlar. */
+const ORDERS = {
+  ceo: [["▶ Kunlik hisobot", "kunlik hisobot ber"]],
+  content_hunter: [["▶ Manbalarni tekshir", "manbalarni hozir tekshir"]],
+  creative: [["▶ Video tayyorla", "bitta video tayyorla"]],
+  publishing: [["▶ Tasdiqlarni yubor", "tasdiq kutayotgan videolarni yubor"]],
+  engagement: [["▶ Javob variantlari", "javobsiz izohlarga javob variantlarini tayyorla"]],
+  analytics: [["▶ Ko'rsatkichni yangila", "Instagram ko'rsatkichlarini yangila"]],
+  strategy: [["▶ Strategiya tuz", "yangi haftalik strategiya tuz"]],
+};
+
 const ERRORS = {
   off: "Agent ofisga ulanmagan.", denied: "Maxfiy kalit mos kelmadi.", unreachable: "Agent javob bermayapti.",
   starting: "Agent hali ishga tushyapti.", insecure: "Agent manzili https emas.", error: "Agent noto'g'ri javob qaytardi.",
   bad_request: "So'rov qabul qilinmadi (500 belgidan oshmasin).",
+  busy: "Juda ko'p buyruq berildi. Birozdan keyin urinib ko'ring.",
 };
 
 function element(tag, className, text) {
@@ -53,6 +65,7 @@ export function createChat({ avatar, onAsk, onReply, onSelect }) {
   const busy = Object.fromEntries(KEYS.map((key) => [key, false]));
   const access = Object.fromEntries(KEYS.map((key) => [key, { ok: false, why: "Tekshirilyapti…" }]));
   let current = "ceo";
+  let orders = false;
 
   function save(agent) {
     history[agent] = history[agent].slice(-40);
@@ -93,8 +106,11 @@ export function createChat({ avatar, onAsk, onReply, onSelect }) {
     note.hidden = ok;
     note.textContent = why;
     input.disabled = send.disabled = locked;
-    input.placeholder = ok ? `${BY_KEY[current].name}ga yozing…` : "Suhbat uchun agent ulangan bo'lishi kerak";
-    chips.replaceChildren(...CHIPS[current].map(([label, text]) => {
+    const commandable = orders && MUHTASHAM.includes(current);
+    input.placeholder = !ok ? "Suhbat uchun agent ulangan bo'lishi kerak"
+      : commandable ? `${BY_KEY[current].name}ga buyruq yoki savol…` : `${BY_KEY[current].name}ga yozing…`;
+    const list = commandable ? [...(ORDERS[current] || []), ...CHIPS[current]] : CHIPS[current];
+    chips.replaceChildren(...list.map(([label, text]) => {
       const button = element("button", "", label);
       button.type = "button";
       button.disabled = locked;
@@ -115,6 +131,7 @@ export function createChat({ avatar, onAsk, onReply, onSelect }) {
     push(agent, "user", confirmed ? `✔ Tasdiqlandi: ${text}` : text);
     onAsk(agent);
     let reply = "";
+    let work = [];
     try {
       const response = await fetch("/api/chat", {
         method: "POST", headers: { "Content-Type": "application/json" },
@@ -124,13 +141,14 @@ export function createChat({ avatar, onAsk, onReply, onSelect }) {
       const data = await response.json();
       if (!response.ok) throw new Error(ERRORS[data.error] || "Xatolik yuz berdi.");
       reply = data.reply;
+      work = data.work || [];
       busy[agent] = false;
       push(agent, "agent", reply, data.needs_confirm ? { confirm: true, question: text } : undefined);
     } catch (error) {
       busy[agent] = false;
       push(agent, "system", `⚠️ ${error instanceof TypeError ? "Ofis serveri javob bermadi." : error.message}`);
     }
-    onReply(agent, reply);
+    onReply(agent, reply, work);
   }
 
   function select(agent) {
@@ -151,6 +169,11 @@ export function createChat({ avatar, onAsk, onReply, onSelect }) {
 
   return {
     select,
+    setOrders(enabled) {
+      if (orders === enabled) return;
+      orders = enabled;
+      render();
+    },
     setAccess(agent, ok, why = "") {
       if (access[agent].ok === ok && access[agent].why === why) return;
       access[agent] = { ok, why };

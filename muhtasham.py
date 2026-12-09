@@ -1,6 +1,7 @@
 """Muhtasham AI Growth Agent'ning 9 agenti: ofisdagi suhbat javoblari.
 
-Faqat hisobot beradi. Javob ofis serveri olgan holatdan tuziladi; Muhtashamga hech qanday buyruq yuborilmaydi.
+Tayyor savollarga (holat, faoliyat, xabarlar, maqsad, e'tibor) javob ofis serveri olgan holatdan tuziladi.
+Qolgan har qanday matn buyruq: server uni Muhtashamga yuboradi (u yerda ruxsat etilgan bo'lsa).
 """
 from __future__ import annotations
 
@@ -11,6 +12,22 @@ KEYS = (
     "engagement", "sales", "analytics", "strategy",
 )
 TASHKENT = timezone(timedelta(hours=5))
+REPORT_WORDS = (
+    "holat", "status", "hisobot", "report", "faoliyat", "xabar", "xabarlar", "maqsad",
+    "e'tibor", "etibor", "e‘tibor", "yordam",
+)
+NO_ACTION = "ℹ️ Hech qanday amal bajarilmadi, bu faqat javob."
+WAITING = "⏳ Buyruq qabul qilindi, server hali bajaryapti. Natija agentlar faoliyatida ko'rinadi."
+COMMAND_HELP = (
+    "Buyruq yoki savolni oddiy so'z bilan yozing. Masalan:\n"
+    "• manbalarni hozir tekshir\n"
+    "• bitta video tayyorla\n"
+    "• javobsiz izohlarga javob variantlarini tayyorla\n"
+    "• kunlik hisobot ber\n"
+    "• kuniga 3 ta storis qil\n"
+    "Tez ma'lumot: holat, faoliyat, xabarlar, maqsad, e'tibor.\n"
+    "Nashrni tasdiqlash, mijozga yozish va narx aytish o'zingizda qoladi."
+)
 HELP = (
     "Men hozircha faqat hisobot beraman. So'rashingiz mumkin:\n"
     "• holat — ishlayapmanmi va asosiy sonlar\n"
@@ -88,6 +105,21 @@ def _messages(status: dict, key: str) -> str:
     return "\n".join(rows) if rows else "Hali xabar yo'q."
 
 
+def is_report(text: str) -> bool:
+    """Faqat bitta tayyor so'z hisobot so'rovi; «video tayyorlash ishini boshla» kabi gap buyruq."""
+    return text.strip().lower().lstrip("/") in REPORT_WORDS
+
+
+def work_items(raw: object) -> list[dict]:
+    if not isinstance(raw, list):
+        return []
+    return [
+        {"agent": item["agent"], "text": item["text"][:120], "ok": item.get("ok") is True}
+        for item in raw
+        if isinstance(item, dict) and item.get("agent") in KEYS and isinstance(item.get("text"), str)
+    ]
+
+
 def reply(status: dict, key: str, text: str) -> str:
     agent = next((a for a in status.get("agents") or [] if a.get("key") == key), None)
     if agent is None:
@@ -110,4 +142,4 @@ def reply(status: dict, key: str, text: str) -> str:
         return _events(agent)
     if word.startswith(("e'tibor", "etibor", "e‘tibor", "vazifa")):
         return _attention(status, agent)
-    return HELP
+    return COMMAND_HELP if status.get("commands") is True else HELP

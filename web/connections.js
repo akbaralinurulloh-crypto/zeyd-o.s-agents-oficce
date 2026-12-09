@@ -66,9 +66,9 @@ function muhtashamCard(data, hosted) {
   fact("Fon xizmati", ok ? (data.online ? "Ishlayapti" : "Javob bermayapti") : "—");
   fact("Umumiy to'xtatish", ok ? (data.paused ? "Yoqilgan (hamma agent to'xtagan)" : "O'chiq") : "—");
   fact("Versiya", ok && data.version ? data.version : "—");
-  fact("Suhbat", ok ? "Faqat hisobot (buyruq yuborilmaydi)" : "O'chiq");
+  fact("Suhbat", !ok ? "O'chiq" : data.commands ? "Hisobot va buyruq" : "Faqat hisobot (buyruq o'chirilgan)");
   const nodes = [];
-  if (ok) nodes.push(element("p", "", "Ofis faqat sonlar va holatlarni o'qiydi: mijoz ismi, telefoni va xabar matni olinmaydi."));
+  if (ok) nodes.push(element("p", "", "Ofis sonlar va holatlarni o'qiydi: mijoz ismi, telefoni va xabar matni olinmaydi."));
   else if (hosted) nodes.push(element("p", "", HOSTED_NOTE));
   else {
     nodes.push(element("p", "", "Serverdagi Muhtashamni ulash:"), steps([

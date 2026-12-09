@@ -85,7 +85,10 @@ yuboruvchi agent qabul qiluvchining stoliga borib aytadi. Mijoz ismi, raqami va 
 - **Agent Hunter** Telegramdagi admin suhbati bilan bir xil. Jonli rejimni yoqish, postni joylash va jonli rejimda
   davom ettirish/qayta tekshirish **«Tasdiqlayman»** tugmasisiz bajarilmaydi.
 
-- **Muhtasham agentlari** faqat hisobot beradi: holat, faoliyat, e'tibor. Ofisdan ularga buyruq yuborilmaydi.
+- **Muhtasham agentlari**: «holat», «faoliyat», «xabarlar», «maqsad», «e'tibor» — tezkor hisobot. Boshqa har qanday
+  matn buyruq: uni CEO agent bajaradi (manbalarni tekshirish, video tayyorlash, javob variantlari, hisobot,
+  strategiya, kunlik sonlar), mas'ul agent ofisda ishga kirishadi. Nashrni tasdiqlash, mijozga yozish va narx aytish
+  ofisdan qilinmaydi. O'chirish: Muhtasham dashboard → Sozlamalar → «Zeyd O.S ofisidan buyruq berish».
 
 ## Xavfsizlik
 - `office.env` va agentlarning `.env` fayllarida maxfiy kalit bor: hech kimga yubormang. Kalit brauzerga berilmaydi.

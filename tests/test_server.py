@@ -181,6 +181,36 @@ class Muhtasham(unittest.TestCase):
         self.assertIn("+4.5", goal)
         self.assertIn("Video kerak", self.links.report("publishing", "xabarlar")[1]["reply"])
 
+    def test_order_is_sent_to_the_agent_and_result_returned(self):
+        self.links.results["muhtasham"] = ("ok", {**self.STATUS, "commands": True}, server.time.monotonic())
+        command_id = "11111111-2222-3333-4444-555555555555"
+        done = {"state": "done", "reply": "Bajardim.", "work": [
+            {"agent": "creative", "text": "✔️ Video tayyorlanmoqda", "ok": True}, {"agent": "begona", "text": "x"}]}
+        answers = [("ok", {"id": command_id}), ("ok", {"state": "pending"}), ("ok", done)]
+        with mock.patch.object(server, "COMMAND_POLL", 0), \
+                mock.patch.object(server, "call_agent", side_effect=answers) as call:
+            code, data = self.links.report("creative", "video tayyorlash ishini boshla")
+        self.assertEqual((code, data["reply"]), (200, "Bajardim."))
+        self.assertEqual(data["work"], [{"agent": "creative", "text": "✔️ Video tayyorlanmoqda", "ok": True}])
+        self.assertEqual(call.call_args_list[0].args[2:], ("/office/v1/command",
+                         {"agent": "creative", "text": "video tayyorlash ishini boshla"}))
+        self.assertEqual(call.call_args_list[1].args[2], f"/office/v1/command/{command_id}")
+
+    def test_order_without_action_or_answer_is_said_plainly(self):
+        self.links.results["muhtasham"] = ("ok", {**self.STATUS, "commands": True}, server.time.monotonic())
+        command_id = "11111111-2222-3333-4444-555555555555"
+        answers = [("ok", {"id": command_id}), ("ok", {"state": "done", "reply": "Bugun 2 ta.", "work": []})]
+        with mock.patch.object(server, "COMMAND_POLL", 0), mock.patch.object(server, "call_agent", side_effect=answers):
+            self.assertIn("amal bajarilmadi", self.links.report("ceo", "bugun nechta?")[1]["reply"])
+        with mock.patch.object(server, "COMMAND_WAIT", 0), \
+                mock.patch.object(server, "call_agent", return_value=("ok", {"id": command_id})):
+            self.assertIn("hali bajaryapti", self.links.report("ceo", "hisobot ber")[1]["reply"])
+        with mock.patch.object(server, "call_agent", return_value=("busy", {})):
+            self.assertEqual(self.links.report("ceo", "hisobot ber"), (502, {"error": "busy"}))
+        with mock.patch.object(server, "call_agent", side_effect=AssertionError("tarmoqqa chiqmasin")):
+            self.assertEqual(self.links.report("ceo", "holat")[0], 200)
+            self.assertIn("Buyruq yoki savolni", self.links.report("ceo", "yordam")[1]["reply"])
+
     def test_unlinked_and_unreachable(self):
         self.links.results["muhtasham"] = ("denied", {}, server.time.monotonic())
         self.assertEqual(self.links.report("ceo", "holat"), (502, {"error": "denied"}))

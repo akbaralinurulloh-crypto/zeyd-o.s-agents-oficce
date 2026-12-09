@@ -59,7 +59,7 @@ class Agent {
   /* Suhbat paytida agent ishini to'xtatib, tomoshabinga yaqin keladi. */
   talk(phase, text) {
     const item = phase === "ask"
-      ? task("chat", "think", "Savolingizni o'qiyapman…", 120)
+      ? task("chat", "think", "Xabaringizni o'qiyapman…", 120)
       : task("chat", "talk", text, Math.min(14, 4 + text.length / 40));
     this.current = { ...item, chat: true };
     this.fresh = true;
@@ -314,6 +314,7 @@ export function createOffice(container, { onSelect, onTask }) {
     },
     talk: (key, phase, text) => { select(key, false); agents[key].talk(phase, text); },
     release: (key) => agents[key].release(),
+    assign: (key, tasks) => agents[key].push(tasks),
     select,
     /* ro'yxatdan tanlanganda kamera agent xonasiga boradi */
     focus: (key) => { select(key); setCamera(BY_KEY[key].room); },

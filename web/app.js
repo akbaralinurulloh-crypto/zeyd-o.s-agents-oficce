@@ -1,7 +1,7 @@
 /* Dashboard: serverdan haqiqiy holatni oladi va bo'limlarga tarqatadi; 3D ofis va suhbatni bog'laydi. */
 import { createOffice } from "./office3d.js";
 import { portraits } from "./characters3d.js";
-import { aceTask, hunterTasks, muhtashamEvent, muhtashamPending, messageTask } from "./tasks.js";
+import { aceTask, hunterTasks, muhtashamEvent, muhtashamPending, messageTask, orderTasks } from "./tasks.js";
 import { createChat } from "./chat.js";
 import { renderReports, element } from "./reports.js";
 import { renderConnections, LINK_TEXT } from "./connections.js";
@@ -99,8 +99,10 @@ const office = createOffice($("#stage"), {
 chat = createChat({
   avatar,
   onAsk: (key) => office.talk(key, "ask"),
-  onReply: (key, reply) => {
+  onReply: (key, reply, work = []) => {
     if (!reply) { office.release(key); return; }
+    const names = Object.fromEntries(AGENTS.map((a) => [a.key, a.name]));
+    for (const [agent, job] of orderTasks(key, work, names)) office.assign(agent, [job]);
     const first = reply.split("\n").find((line) => line.trim()) || reply;
     office.talk(key, "reply", first.length > 90 ? `${first.slice(0, 88)}…` : first);
     poll();
@@ -369,6 +371,7 @@ async function poll() {
     const h = applyHunter(data.hunter);
     const m = applyMuhtasham(block, data.now);
     renderGoal(m.linked ? block.goal : null);
+    chat.setOrders(m.linked && block.commands === true);
     const known = [a.problems, h.problems, m.problems].filter((x) => x != null);
     const from = (value, empty = "ulanmagan", filled = "Muhtasham") => [value, value == null ? empty : filled];
     renderKpis([

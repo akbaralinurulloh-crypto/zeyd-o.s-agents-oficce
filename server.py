@@ -19,6 +19,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+import uuid
 from datetime import datetime, timedelta, timezone
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -40,6 +41,8 @@ AGENTS = ("ace", "hunter")   # har biri alohida bot, o'z ofis API'si bilan
 LINKS = (*AGENTS, "muhtasham")   # muhtasham: bitta ulanish, ichida 9 agent (faqat o'qiladi)
 POLL_SECONDS = 3.0
 STALE_SECONDS = 20.0
+COMMAND_WAIT = 75.0   # buyruq natijasini shuncha kutamiz
+COMMAND_POLL = 2.0
 SLOW_LINKS = {"muhtasham": (15.0, 60.0)}   # (so'rash oralig'i, eskirish muddati): bazadan ko'p son o'qiydi
 MAX_BODY = 4096
 
@@ -84,7 +87,7 @@ def call_agent(url: str, token: str, path: str, body: dict | None = None, timeou
         with _OPENER.open(request, timeout=timeout) as response:
             data = json.load(response)
     except urllib.error.HTTPError as error:
-        return {401: "denied", 403: "denied", 503: "starting"}.get(error.code, "error"), {}
+        return {401: "denied", 403: "denied", 429: "busy", 503: "starting"}.get(error.code, "error"), {}
     except (urllib.error.URLError, OSError):
         return "unreachable", {}
     except ValueError:
@@ -154,11 +157,32 @@ class AgentLinks:
         return 200, {"reply": data["reply"], "needs_confirm": data.get("needs_confirm") is True}
 
     def report(self, key: str, text: str) -> tuple[int, dict]:
-        """Muhtasham agentlari: javob oxirgi olingan holatdan tuziladi, agentga hech narsa yuborilmaydi."""
+        """Muhtasham agentlari: tayyor savolga oxirgi holatdan javob, qolgan matn buyruq sifatida yuboriladi."""
         state, data = self.snapshot("muhtasham")
         if state != "ok":
             return (409 if state == "off" else 502), {"error": state}
-        return 200, {"reply": muhtasham.reply(data, key, text), "needs_confirm": False}
+        if muhtasham.is_report(text) or data.get("commands") is not True:
+            return 200, {"reply": muhtasham.reply(data, key, text), "needs_confirm": False}
+        return self.command(key, text)
+
+    def command(self, key: str, text: str) -> tuple[int, dict]:
+        link = self.configured().get("muhtasham")
+        if link is None:
+            return 409, {"error": "off"}
+        state, data = call_agent(*link, "/office/v1/command", {"agent": key, "text": text}, timeout=20)
+        try:
+            command_id = uuid.UUID(data["id"])
+        except (KeyError, TypeError, ValueError, AttributeError):
+            return 502, {"error": state if state != "ok" else "error"}
+        deadline = time.monotonic() + COMMAND_WAIT
+        while time.monotonic() < deadline:
+            time.sleep(COMMAND_POLL)
+            state, data = call_agent(*link, f"/office/v1/command/{command_id}")
+            if state == "ok" and data.get("state") == "done" and isinstance(data.get("reply"), str):
+                work = muhtasham.work_items(data.get("work"))
+                reply = data["reply"] if work else f"{data['reply']}\n\n{muhtasham.NO_ACTION}"
+                return 200, {"reply": reply, "needs_confirm": False, "work": work}
+        return 200, {"reply": muhtasham.WAITING, "needs_confirm": False}
 
 
 # ---------- shu kompyuterdagi jarayon va bazalar (ulanmagan holat uchun) ----------
@@ -304,6 +328,7 @@ def muhtasham_status(links: AgentLinks) -> dict:
         "link": state,
         "online": state == "ok" and bool(remote.get("polling")),
         "paused": bool(remote.get("paused")),
+        "commands": remote.get("commands") is True,
         "version": remote.get("version"),
         "agents": [a for a in agents if isinstance(a, dict) and a.get("key") in muhtasham.KEYS]
         if isinstance(agents, list) else [],
