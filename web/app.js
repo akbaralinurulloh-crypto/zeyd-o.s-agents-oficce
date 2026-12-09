@@ -361,6 +361,25 @@ const banner = $("#banner");
 function showBanner(message) { banner.hidden = !message; banner.textContent = message || ""; }
 
 let request = 0;
+/* Server yangilansa, ochiq turgan ilova ham yangilanadi (o'rnatilgan ilova oynasi kunlab qayta yuklanmay turishi mumkin). */
+let firstBuild = null;
+function updateApp(build) {
+  if (firstBuild === null) { firstBuild = build; return; }
+  if (build === firstBuild || $("#update")) return;
+  const bar = document.createElement("div");
+  bar.id = "update";
+  bar.setAttribute("role", "status");
+  const text = document.createElement("span");
+  text.textContent = "Yangi versiya chiqdi.";
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = "Yangilash";
+  button.addEventListener("click", () => location.reload());
+  bar.append(text, button);
+  document.body.append(bar);
+  if (!$("#chat textarea").value) setTimeout(() => location.reload(), 2500);  // yozilayotgan matn yo'q bo'lsa o'zi yangilanadi
+}
+
 async function poll() {
   const mine = ++request;
   try {
@@ -369,6 +388,7 @@ async function poll() {
     if (!response.ok) throw new Error(response.status);
     const data = await response.json();
     if (mine !== request) return;
+    if (data.build) updateApp(data.build);
     $("#logout").hidden = !data.hosted;
     const block = data.muhtasham || { link: "off", agents: [] };   // eski server javobi
     const a = applyAce(data.ace, data.now);

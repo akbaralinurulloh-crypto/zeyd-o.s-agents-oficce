@@ -145,6 +145,8 @@ body { padding-bottom: env(safe-area-inset-bottom); }
 #chat textarea:disabled { opacity: .6; }
 .compose-hint { flex: none; margin: -4px 14px 8px; color: var(--muted); font-size: 10.8px; }
 .compose-hint.warn { color: var(--warn); }
+#update { position: fixed; z-index: 60; left: 50%; top: calc(10px + env(safe-area-inset-top)); transform: translateX(-50%); display: flex; align-items: center; gap: 12px; padding: 8px 10px 8px 16px; border-radius: 999px; background: #1d3a73; border: 1px solid #4a74d8; box-shadow: 0 10px 30px rgba(0, 0, 0, .55); font-size: 13px; font-weight: 600; }
+#update button { padding: 4px 14px; font-size: 13px; background: var(--ace); color: #071022; border-color: var(--ace); font-weight: 800; border-radius: 999px; }
 #chat form button { background: var(--accent); color: #071022; border-color: var(--accent); font-weight: 800; }
 
 /* ---------- agent kartalari: ofisdagi xonalar tartibida ---------- */

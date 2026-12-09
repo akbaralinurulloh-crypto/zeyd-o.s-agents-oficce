@@ -10,6 +10,7 @@ Maxfiy kalit brauzerga berilmaydi. Python uchun qo'shimcha kutubxona kerak emas.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -338,9 +339,16 @@ def muhtasham_status(links: AgentLinks) -> dict:
     }
 
 
+def web_build() -> str:
+    """Sahifa fayllarining qisqa belgisi: server yangilansa o'zgaradi. Ochiq turgan ilova shundan yangilanganini biladi."""
+    parts = [f"{p.name}:{p.stat().st_size}:{p.stat().st_mtime_ns}" for p in sorted(WEB.glob("*")) if p.suffix in (".js", ".css", ".html")]
+    return hashlib.sha1("|".join(parts).encode()).hexdigest()[:12]
+
+
 def build_status(watcher: ProcessWatcher, links: AgentLinks) -> dict:
     return {
         "now": time.time(),
+        "build": web_build(),
         **{name: agent_status(name, watcher, links) for name in AGENTS},
         "muhtasham": muhtasham_status(links),
     }
