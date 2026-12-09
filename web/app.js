@@ -3,6 +3,7 @@ import { createOffice } from "./office3d.js";
 import { portraits } from "./characters3d.js";
 import { aceTask, hunterTasks, muhtashamEvent, muhtashamPending, messageTask, orderTasks } from "./tasks.js";
 import { createChat } from "./chat.js";
+import { makeMovable } from "./dock.js";
 import { renderReports, element } from "./reports.js";
 import { renderConnections, LINK_TEXT } from "./connections.js";
 import { AGENTS, BY_KEY, MUHTASHAM, ROOMS, TEAMS } from "./roster.js";
@@ -110,6 +111,7 @@ chat = createChat({
   onSelect: (key) => office.select(key),
 });
 buildRoster();
+makeMovable($("#chat"), $(".workspace"));
 
 office.onCamera((name, followed) => {
   for (const button of document.querySelectorAll("[data-camera]")) button.setAttribute("aria-pressed", String(button.dataset.camera === name));
