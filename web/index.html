@@ -65,8 +65,14 @@
         </div>
 
         <aside id="chat" data-agent="ceo" aria-label="Agentlar bilan suhbat">
-          <div class="grip" tabindex="0" role="group" aria-label="Suhbat oynasini surish: strelkalar bilan suring, Home joyiga qaytaradi" title="Ushlab suring · ikki marta bosing: joyiga qaytadi">
-            <span>⠿ Ushlab suring</span><button type="button" title="Joyiga qaytarish" aria-label="Joyiga qaytarish">↩ Joyiga</button>
+          <div class="grip" tabindex="0" role="group" aria-label="Suhbat oynasi: ushlab suring, strelkalar ham suradi, Home joyiga qaytaradi" title="Ushlab suring · ikki marta bosing: joyiga qaytadi">
+            <span class="grip-label">⠿ Suhbat · ushlab suring</span>
+            <span class="dock-actions">
+              <button type="button" data-dock="up" title="Ekranning tepasiga" aria-label="Ekranning tepasiga">▲</button>
+              <button type="button" data-dock="down" title="Ekranning pastiga" aria-label="Ekranning pastiga">▼</button>
+              <button type="button" data-dock="min" title="Suhbatni yig'ish" aria-label="Suhbatni yig'ish">—</button>
+              <button type="button" data-dock="back" title="Joyiga qaytarish" aria-label="Joyiga qaytarish" hidden>↩</button>
+            </span>
           </div>
           <div class="tabs" role="tablist"></div>
           <div class="chat-title"></div>
@@ -74,9 +80,10 @@
           <p class="note"></p>
           <div class="chips"></div>
           <form>
-            <input type="text" maxlength="500" autocomplete="off" aria-label="Xabar">
+            <textarea rows="1" maxlength="500" autocomplete="off" enterkeyhint="send" aria-label="Xabar"></textarea>
             <button type="submit">Yuborish</button>
           </form>
+          <small class="compose-hint"></small>
         </aside>
       </div>
 

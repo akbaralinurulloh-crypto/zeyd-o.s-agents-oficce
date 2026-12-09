@@ -24,6 +24,8 @@ COMMAND_HELP = (
     "• bitta video tayyorla\n"
     "• javobsiz izohlarga javob variantlarini tayyorla\n"
     "• kunlik hisobot ber\n"
+    "• bugun nechta nashr va qaysi soatlarda?\n"
+    "• reja real mi, maqsadga yetamizmi?\n"
     "• kuniga 3 ta storis qil\n"
     "Tez ma'lumot: holat, faoliyat, xabarlar, maqsad, e'tibor.\n"
     "Nashrni tasdiqlash, mijozga yozish va narx aytish o'zingizda qoladi."

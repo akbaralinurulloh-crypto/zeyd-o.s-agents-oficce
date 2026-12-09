@@ -92,8 +92,9 @@ function buildRoster() {
 
 /* ---------- 3D ofis va suhbat ---------- */
 let chat;
+let dock;
 const office = createOffice($("#stage"), {
-  onSelect: (key) => { chat.select(key); },
+  onSelect: (key) => { chat.select(key); dock?.reveal(); },
   onTask: (key, text) => { if (cards[key]) cards[key].querySelector(".now span").textContent = text; },
 });
 
@@ -101,6 +102,7 @@ chat = createChat({
   avatar,
   onAsk: (key) => office.talk(key, "ask"),
   onReply: (key, reply, work = []) => {
+    dock?.reveal();
     if (!reply) { office.release(key); return; }
     const names = Object.fromEntries(AGENTS.map((a) => [a.key, a.name]));
     for (const [agent, job] of orderTasks(key, work, names)) office.assign(agent, [job]);
@@ -111,7 +113,7 @@ chat = createChat({
   onSelect: (key) => office.select(key),
 });
 buildRoster();
-makeMovable($("#chat"), $(".workspace"));
+dock = makeMovable($("#chat"), $(".workspace"));
 
 office.onCamera((name, followed) => {
   for (const button of document.querySelectorAll("[data-camera]")) button.setAttribute("aria-pressed", String(button.dataset.camera === name));

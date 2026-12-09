@@ -14,7 +14,9 @@ const CHIPS = {
 
 /* Buyruq berish yoqilgan bo'lsa agent ostida chiqadigan tayyor buyruqlar. */
 const ORDERS = {
-  ceo: [["▶ Kunlik hisobot", "kunlik hisobot ber"]],
+  ceo: [["▶ Kunlik hisobot", "kunlik hisobot ber"],
+    ["🗓 Nashr rejasi", "bugun nechta nashr rejalashtirilgan, qaysi soatlarda va nima uchun?"],
+    ["🎯 Reja real mi?", "reja real mi, maqsadga yetamizmi? Hozirgi holatni aytib ber."]],
   content_hunter: [["▶ Manbalarni tekshir", "manbalarni hozir tekshir"]],
   creative: [["▶ Video tayyorla", "bitta video tayyorla"]],
   publishing: [["▶ Tasdiqlarni yubor", "tasdiq kutayotgan videolarni yubor"]],
@@ -59,8 +61,11 @@ export function createChat({ avatar, onAsk, onReply, onSelect }) {
   const chips = panel.querySelector(".chips");
   const note = panel.querySelector(".note");
   const form = panel.querySelector("form");
-  const input = form.querySelector("input");
+  const input = form.querySelector("textarea");
   const send = form.querySelector("button");
+  const hint = panel.querySelector(".compose-hint");
+  const drafts = {};
+  let recall = null;
   const history = Object.fromEntries(KEYS.map((key) => [key, stored(`chat2-${key}`)]));
   const busy = Object.fromEntries(KEYS.map((key) => [key, false]));
   const access = Object.fromEntries(KEYS.map((key) => [key, { ok: false, why: "Tekshirilyapti…" }]));
@@ -105,7 +110,8 @@ export function createChat({ avatar, onAsk, onReply, onSelect }) {
     const locked = !ok || busy[current];
     note.hidden = ok;
     note.textContent = why;
-    input.disabled = send.disabled = locked;
+    input.disabled = !ok;  // javob kutilayotganda keyingi xabarni yozib turish mumkin
+    send.disabled = locked;
     const commandable = orders && MUHTASHAM.includes(current);
     input.placeholder = !ok ? "Suhbat uchun agent ulangan bo'lishi kerak"
       : commandable ? `${BY_KEY[current].name}ga buyruq yoki savol…` : `${BY_KEY[current].name}ga yozing…`;
@@ -149,11 +155,34 @@ export function createChat({ avatar, onAsk, onReply, onSelect }) {
       push(agent, "system", `⚠️ ${error instanceof TypeError ? "Ofis serveri javob bermadi." : error.message}`);
     }
     onReply(agent, reply, work);
+    if (agent === current && !input.disabled && matchMedia("(pointer: fine)").matches) input.focus({ preventScroll: true });
+  }
+
+  function autosize() {
+    input.style.height = "auto";
+    input.style.height = `${Math.min(input.scrollHeight, 132)}px`;
+    const length = input.value.length;
+    hint.textContent = length > 400 ? `${length} / 500` : "Enter — yuborish · Shift+Enter — yangi qator";
+    hint.classList.toggle("warn", length > 450);
+  }
+
+  function setText(value) {
+    input.value = value;
+    autosize();
+  }
+
+  /* ↑ oldingi yozganlaringizni qaytaradi, ↓ keyingisiga o'tadi. */
+  function sent() {
+    return history[current].filter((m) => m.from === "user").map((m) => m.text.replace(/^✔ Tasdiqlandi: /, ""));
   }
 
   function select(agent) {
+    drafts[current] = input.value;
     current = agent;
+    recall = null;
     render();
+    setText(drafts[agent] || "");
+    if (matchMedia("(pointer: fine)").matches && !input.disabled) input.focus({ preventScroll: true });
     onSelect(agent);
   }
 
@@ -161,11 +190,29 @@ export function createChat({ avatar, onAsk, onReply, onSelect }) {
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     const text = input.value.trim();
-    if (!text) return;
-    input.value = "";
+    if (!text || busy[current] || !access[current].ok) return;
+    recall = null;
+    drafts[current] = "";
+    setText("");
     ask(current, text);
   });
+  input.addEventListener("input", () => { recall = null; drafts[current] = input.value; autosize(); });
+  input.addEventListener("keydown", (event) => {
+    if (event.isComposing) return;
+    if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); form.requestSubmit(); return; }
+    const past = sent();
+    if (event.key === "ArrowUp" && past.length && (!input.value || recall !== null)) {
+      event.preventDefault();
+      recall = recall === null ? past.length - 1 : Math.max(0, recall - 1);
+      setText(past[recall]);
+    } else if (event.key === "ArrowDown" && recall !== null) {
+      event.preventDefault();
+      recall = recall + 1 < past.length ? recall + 1 : null;
+      setText(recall === null ? drafts[current] || "" : past[recall]);
+    }
+  });
   render();
+  autosize();
 
   return {
     select,

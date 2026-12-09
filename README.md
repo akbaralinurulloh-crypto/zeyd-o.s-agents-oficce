@@ -89,6 +89,11 @@ yuboruvchi agent qabul qiluvchining stoliga borib aytadi. Mijoz ismi, raqami va 
   matn buyruq: uni CEO agent bajaradi (manbalarni tekshirish, video tayyorlash, javob variantlari, hisobot,
   strategiya, kunlik sonlar), mas'ul agent ofisda ishga kirishadi. Nashrni tasdiqlash, mijozga yozish va narx aytish
   ofisdan qilinmaydi. O'chirish: Muhtasham dashboard → Sozlamalar → «Zeyd O.S ofisidan buyruq berish».
+- **Yozish joyi**: Enter — yuborish, Shift+Enter — yangi qator, ↑/↓ — oldingi yozganlaringiz; har agent uchun qoralama
+  saqlanadi. Suhbat oynasini sarlavhasidan ushlab surish, ▲ tepaga, ▼ pastga, — yig'ish (faqat yozish qatori qoladi),
+  ↩ joyiga qaytarish. Joyi brauzerda eslab qolinadi. Muhtasham v0.14.0: «Bugun nashr» CEO belgilagan kunlik songa
+  nisbatan, CEO kartasida «reja real emas» ogohlantirishi, agentlar xabarlari turlicha (tahlilchi qarori, sifat, manba
+  xatosi, haftalik xulosalar).
 
 ## Xavfsizlik
 - `office.env` va agentlarning `.env` fayllarida maxfiy kalit bor: hech kimga yubormang. Kalit brauzerga berilmaydi.
