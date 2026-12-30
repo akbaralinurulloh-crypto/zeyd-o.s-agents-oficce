@@ -417,8 +417,10 @@ PUBLIC_FILES = frozenset({
 
 class Handler(SimpleHTTPRequestHandler):
     extensions_map = {**SimpleHTTPRequestHandler.extensions_map, ".js": "text/javascript", ".webp": "image/webp",
-                      ".webmanifest": "application/manifest+json"}
+                      ".webmanifest": "application/manifest+json", ".glb": "model/gltf-binary",
+                      ".gltf": "model/gltf+json", ".bin": "application/octet-stream"}
     server_version = "ZeydOS"
+    status = 0
     sys_version = ""
     timeout = 30  # sekin yoki tashlab ketilgan ulanishlar oqimlarni band qilib turmasin
 
@@ -548,8 +550,14 @@ class Handler(SimpleHTTPRequestHandler):
             return
         self._json(*(self.links.report(name, text) if name in muhtasham.KEYS else self.links.chat(name, text, confirm)))
 
+    def send_response(self, code, message=None) -> None:
+        self.status = code
+        super().send_response(code, message)
+
     def end_headers(self) -> None:
-        self.send_header("Cache-Control", "no-store")
+        # Modellar og'ir va o'zgarmaydi (yangisi yangi papkaga qo'yiladi): faqat muvaffaqiyatli javob keshlanadi.
+        keep = self.status == 200 and self.path.startswith("/assets/") and ".." not in self.path
+        self.send_header("Cache-Control", "private, max-age=31536000, immutable" if keep else "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "same-origin")

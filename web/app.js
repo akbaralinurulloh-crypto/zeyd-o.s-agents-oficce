@@ -1,6 +1,5 @@
 /* Dashboard: serverdan haqiqiy holatni oladi va bo'limlarga tarqatadi; 3D ofis va suhbatni bog'laydi. */
 import { createOffice } from "./office3d.js";
-import { portraits } from "./characters3d.js";
 import { aceTask, hunterTasks, muhtashamEvent, muhtashamPending, messageTask, orderTasks } from "./tasks.js";
 import { createChat } from "./chat.js";
 import { makeMovable } from "./dock.js";
@@ -23,12 +22,10 @@ function formatTime(seconds) {
   return today ? shortFormat.format(date) : `${dayFormat.format(date)} ${shortFormat.format(date)}`;
 }
 
-/* Ace va Agent Hunter rasmi tayyor; qolganlarning surati 3D modelidan olinadi. */
-const faces = portraits(AGENTS.filter((a) => !a.image));
+/* Har bir agentning surati o'z 3D modelidan oldindan olingan. */
 function avatar(key) {
   const spec = BY_KEY[key];
-  const source = spec.image || faces[key];
-  if (!source) return element("span", "avatar emoji", spec.icon);
+  const source = `assets/v1/face/${spec.look.model}.webp`;
   const image = element("img", "avatar");
   image.src = source;
   image.alt = "";

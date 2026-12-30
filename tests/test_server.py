@@ -79,6 +79,19 @@ class PasswordMode(unittest.TestCase):
         for path in ("/icons/", "/icons/../app.js", "/sw.js/../index.html", "/pwa.js", "/img/hunter.webp"):
             self.assertEqual(self.app.request("GET", path)[0].status, 303, path)
 
+    def test_models_need_login_and_only_they_are_cached(self):
+        path = "/assets/v1/people/anims.glb"
+        response, _ = self.app.request("GET", path)
+        self.assertEqual((response.status, response.getheader("Cache-Control")), (303, "no-store"))
+        cookie = self.cookie()
+        response, _ = self.app.request("GET", path, Cookie=cookie)
+        self.assertEqual(response.status, 200)
+        self.assertIn("max-age=31536000", response.getheader("Cache-Control"))
+        self.assertTrue(response.getheader("Cache-Control").startswith("private"))
+        self.assertEqual(response.getheader("Content-Type"), "model/gltf-binary")
+        for other in ("/app.js", "/assets/v1/people/yoq.glb"):
+            self.assertEqual(self.app.request("GET", other, Cookie=cookie)[0].getheader("Cache-Control"), "no-store", other)
+
     def test_login_opens_dashboard_and_session_expires(self):
         cookie = self.cookie()
         response, body = self.app.request("GET", "/api/status", Cookie=cookie)

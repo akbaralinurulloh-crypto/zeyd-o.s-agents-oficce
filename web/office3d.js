@@ -2,6 +2,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { Character } from "./characters3d.js";
+import { Person, loadPeople } from "./people.js";
 import { buildOffice, createStage, route, roomCenter, FLOOR, SIGNS, STATIONS } from "./scene.js";
 import { task, IDLE } from "./tasks.js";
 import { AGENTS, BY_KEY, ROOM_BY_ID } from "./roster.js";
@@ -42,6 +43,17 @@ class Agent {
   }
 
   reset() { this.queue = []; this.current = null; this.path = []; this.left = 0; }
+
+  /* Realistik model yuklangach, oddiy qahramon o'rnini egallaydi. */
+  upgrade(kind, scene) {
+    const person = new Person(kind, this.index * .7);
+    person.root.userData.agent = this.key;
+    person.root.position.copy(this.character.root.position);
+    person.root.rotation.y = this.rotation;
+    scene.remove(this.character.root);
+    scene.add(person.root);
+    this.character = person;
+  }
 
   setMode(mode) {
     if (mode === this.mode) return;
@@ -85,7 +97,9 @@ class Agent {
     if (!this.current) { this.current = this.nextTask(); this.fresh = true; }
     if (this.fresh) this.begin();
     const station = STATIONS[this.key][this.current.station];
-    let step = (this.current.chat ? 11 : 6) * dt;
+    const real = this.character.real;
+    const speed = this.current.chat ? (real ? 6.5 : 11) : (real ? 3.6 : 6);
+    let step = speed * dt;
     let heading = null;
     while (this.path.length && step > 0) {
       const goal = this.path[0];
@@ -104,7 +118,10 @@ class Agent {
 
     let pose = walking ? "walk" : this.current.pose;
     if (pose === "point") pose = `point${station.arm}`;
-    if (!walking && station.seat && (pose === "type" || pose === "idle")) pose = pose === "type" ? "sittype" : "sit";
+    if (!walking && station.seat) {
+      const seated = { type: "sittype", think: "sitthink", talk: "sittalk", sleep: "sitsleep" }[pose] || "sit";
+      if (real || pose === "type" || pose === "idle") pose = seated;
+    }
     this.waving = Math.max(0, this.waving - dt);
     if (this.waving > 0 && !walking && !this.current.chat && !station.seat && pose !== "sleep") pose = "wave";
     /* Bo'sh turganda ba'zan tomoshabinga qarab qo'yadi. */
@@ -115,7 +132,7 @@ class Agent {
     this.seated = !walking && Boolean(station.seat);
     this.character.root.position.set(this.position.x, 0, this.position.z);
     this.character.root.rotation.y = this.rotation;
-    this.character.animate(dt, t, pose, this.current.prop, look);
+    this.character.animate(dt, t, pose, this.current.prop, look, speed);
     this.ring.position.set(this.position.x, .07, this.position.z);
     this.ring.scale.setScalar(1 + Math.sin(t * 3) * .06);
     if (!walking) {
@@ -129,10 +146,13 @@ export function createOffice(container, { onSelect, onTask }) {
   const camera = new THREE.PerspectiveCamera(35, 16 / 9, .5, 700);
   const scene = new THREE.Scene();
   const view = createStage(container, scene, camera);
-  const world = buildOffice(scene);
+  const world = buildOffice(scene, () => { view.renderer.shadowMap.needsUpdate = true; });
   const agents = Object.fromEntries(AGENTS.map((spec, i) => [spec.key, new Agent(spec, i, container, onTask)]));
   const everyone = Object.values(agents);
   for (const agent of everyone) scene.add(agent.character.root, agent.ring);
+  loadPeople(everyone.map((a) => a.spec.look.model), (id, kind) => {
+    for (const agent of everyone) if (agent.spec.look.model === id) agent.upgrade(kind, scene);
+  }).catch((error) => console.warn("Realistik qahramonlar yuklanmadi:", error));
 
   const controls = new OrbitControls(camera, view.canvas);
   controls.enableDamping = true;
@@ -253,7 +273,8 @@ export function createOffice(container, { onSelect, onTask }) {
     const placed = [{ x: 0, y: 0, width: Math.min(w, 560), height: 50 }];   // kamera tugmalari
     const order = [...everyone].sort((a, b) => (b.key === selected) - (a.key === selected) || a.position.z - b.position.z);
     for (const agent of order) {
-      point.set(agent.position.x, agent.seated ? 3.2 : 3.7, agent.position.z).project(camera);
+      const tall = agent.character.real ? (agent.seated ? 2.55 : 3.05) : (agent.seated ? 3.2 : 3.7);
+      point.set(agent.position.x, tall, agent.position.z).project(camera);
       const el = agent.bubble;
       el.hidden = point.z > 1 || Math.abs(point.x) > 1.05 || Math.abs(point.y) > 1.15;
       if (el.hidden) continue;

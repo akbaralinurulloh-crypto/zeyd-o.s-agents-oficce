@@ -371,35 +371,3 @@ export class Character {
     }
   }
 }
-
-/* Suhbat va ro'yxat uchun kichik portretlar: har bir qahramonning boshi bir marta suratga olinadi. */
-export function portraits(agents, size = 128) {
-  const result = {};
-  let renderer;
-  try {
-    renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
-  } catch {
-    return result;
-  }
-  renderer.setSize(size, size, false);
-  const scene = new THREE.Scene();
-  scene.add(new THREE.HemisphereLight(0xffffff, 0x4a4a6a, 2.4));
-  const sun = new THREE.DirectionalLight(0xfff0dd, 1.8);
-  sun.position.set(2, 4, 5);
-  scene.add(sun);
-  const camera = new THREE.PerspectiveCamera(28, 1, .1, 20);
-  camera.position.set(.35, 2.2, 2.7);
-  camera.lookAt(0, 2.04, 0);
-  for (const agent of agents) {
-    const character = new Character(agent.look);
-    character.animate(1, 0, "idle");
-    scene.add(character.root);
-    scene.background = new THREE.Color(agent.color).multiplyScalar(.28);
-    renderer.render(scene, camera);
-    result[agent.key] = renderer.domElement.toDataURL("image/png");
-    scene.remove(character.root);
-  }
-  renderer.dispose();
-  renderer.forceContextLoss();
-  return result;
-}

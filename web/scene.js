@@ -3,6 +3,7 @@
    bezak plakatlarida son yozilmaydi. */
 import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { add, box, ball, cyl } from "./characters3d.js";
 import { AGENTS, BY_KEY, ROOMS, ROOM_BY_ID } from "./roster.js";
@@ -16,6 +17,9 @@ const BACK_Z = -HALL - ROOM_D;
 const FRONT_Z = HALL + ROOM_D;
 const DESK_LINE = 7.1;                  // bo'lim ichida stol turgan chiziq (bo'limning orqa chetidan)
 const SIDE = 6;                         // agent yarmining markazi (bo'lim markazidan)
+const AISLE = 1.15;                     // xonalar orasidagi o'tish yo'lining yarim kengligi
+const WALL_END = 5.2;                   // o'sha yo'lni ajratgan oyna devor tugaydigan joy (bo'lim orqasidan)
+const PROPS = "assets/v1/props/";
 
 export const roomX = (room) => (room.col - 1) * ROOM_W;
 const roomZ = (room) => (room.row ? HALL : BACK_Z);
@@ -66,6 +70,20 @@ const roomAt = (p) => (Math.abs(p.z) < HALL ? null : ROOMS.find((r) => r.row ===
 
 /* Jihozlarni aylanib o'tadigan yo'l: bo'lim o'rtasidagi o'tish joyi va umumiy yo'lak. */
 export function route(from, to) {
+  const out = doorway(from), into = doorway(to);
+  const points = walk(out || from, into || to);
+  if (out) points.unshift(out);
+  if (into) points.push({ x: to.x, z: to.z });
+  return points;
+}
+
+function doorway(p) {
+  const room = roomAt(p);
+  if (!room || p.z - roomZ(room) >= WALL_END + .4 || Math.abs(p.x - roomX(room)) <= AISLE) return null;
+  return { x: p.x, z: roomZ(room) + WALL_END + .6 };
+}
+
+function walk(from, to) {
   const a = roomAt(from), b = roomAt(to);
   let points;
   if (a === b) {
@@ -89,16 +107,17 @@ export function createStage(container, scene, camera) {
   renderer.shadowMap.autoUpdate = false;   // jihozlar qimirlamaydi: soya bir marta hisoblanadi
   renderer.shadowMap.needsUpdate = true;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.02;
+  renderer.toneMappingExposure = 1.05;
   container.prepend(renderer.domElement);
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(new RoomEnvironment(), .04).texture;
-  scene.environmentIntensity = .42;
+  scene.environmentIntensity = .5;
   const sky = canvasTexture(8, 256);
   const g = sky.ctx.createLinearGradient(0, 0, 0, 256);
-  g.addColorStop(0, "#35487c"); g.addColorStop(.55, "#1d2848"); g.addColorStop(1, "#10162b");
+  g.addColorStop(0, "#7fb0e6"); g.addColorStop(.6, "#c4ddf3"); g.addColorStop(1, "#e9f1f7");
   sky.ctx.fillStyle = g; sky.ctx.fillRect(0, 0, 8, 256);
   scene.background = sky.texture;
+  scene.fog = new THREE.Fog(0xd5e6f4, 150, 430);
 
   return {
     renderer,
@@ -152,49 +171,20 @@ function noise(seed) {
   return () => (s = (s * 16807) % 2147483647) / 2147483647;
 }
 
-/* ---------- pol va devor naqshlari ---------- */
-function woodTexture() {
-  const { ctx, texture } = canvasTexture(1024, 1024);
-  const random = noise(29);
-  for (let col = 0; col < 8; col++) {
-    for (let y = -random() * 300; y < 1024; y += 340) {
-      ctx.fillStyle = `hsl(${30 + random() * 6} ${34 + random() * 8}% ${56 + random() * 9}%)`;
-      ctx.fillRect(col * 128, y, 128, 340);
-      ctx.fillStyle = "rgba(90,60,35,.45)";
-      ctx.fillRect(col * 128, y, 128, 3);
-      for (let i = 0; i < 12; i++) ctx.fillRect(col * 128 + random() * 120, y + random() * 330, 2, 18 + random() * 50);
-    }
-    ctx.fillStyle = "rgba(90,60,35,.5)"; ctx.fillRect(col * 128, 0, 3, 1024);
-  }
-  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-  return texture;
+/* ---------- suratli materiallar ---------- */
+/* Tekstura kelguncha material o'z rangida turadi. */
+function textured(material, file, { key = "map", srgb = true, repeat } = {}) {
+  new THREE.TextureLoader().load(PROPS + file, (texture) => {
+    if (srgb) texture.colorSpace = THREE.SRGBColorSpace;
+    texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+    if (repeat) texture.repeat.set(...repeat);
+    texture.anisotropy = 16;
+    material[key] = texture;
+    material.needsUpdate = true;
+  });
+  return material;
 }
-
-/* Orqa devor: katta derazalar va shahar manzarasi. */
-function windowWall() {
-  const { ctx, texture } = canvasTexture(4096, 400);
-  const random = noise(71);
-  ctx.fillStyle = "#e8e2d6"; ctx.fillRect(0, 0, 4096, 400);
-  const step = 4096 / 18;
-  for (let i = 0; i < 18; i++) {
-    const x = i * step + 16, w = step - 32;
-    const g = ctx.createLinearGradient(0, 26, 0, 360);
-    g.addColorStop(0, "#6fb2f2"); g.addColorStop(1, "#d8efff");
-    ctx.fillStyle = g; ctx.fillRect(x, 26, w, 334);
-    for (let bx = x; bx < x + w - 24;) {
-      const bw = 24 + random() * 34, bh = 60 + random() * 170;
-      ctx.fillStyle = `hsl(220 ${18 + random() * 12}% ${52 + random() * 18}%)`;
-      ctx.fillRect(bx, 360 - bh, Math.min(bw, x + w - bx), bh);
-      ctx.fillStyle = "rgba(255,255,255,.5)";
-      for (let wy = 372 - bh; wy < 345; wy += 22) for (let wx = bx + 7; wx < Math.min(bx + bw, x + w) - 9; wx += 14) ctx.fillRect(wx, wy, 6, 9);
-      bx += bw + 4;
-    }
-    ctx.strokeStyle = "#2b2f3a"; ctx.lineWidth = 10; ctx.strokeRect(x, 26, w, 334);
-    ctx.lineWidth = 5;
-    ctx.beginPath(); ctx.moveTo(x + w / 2, 26); ctx.lineTo(x + w / 2, 360); ctx.moveTo(x, 130); ctx.lineTo(x + w, 130); ctx.stroke();
-  }
-  return texture;
-}
+const wooden = (color, repeat) => textured(new THREE.MeshStandardMaterial({ color, roughness: .4 }), "wood_floor/Diffuse.jpg", { repeat });
 
 /* ---------- materiallar va birlashtirish ---------- */
 const cache = new Map();
@@ -233,7 +223,7 @@ function mergeStatic(group) {
 const MODE_WORD = { online: "ishlayapti", reader: "ma'lumot ulangan", offline: "ulanmagan", paused: "to'xtatilgan" };
 const MODE_COLOR = { online: "#58f0a6", reader: "#41b6ff", offline: "#aab4d4", paused: "#ffd45e" };
 
-export function buildOffice(scene) {
+export function buildOffice(scene, onChange = () => {}) {
   const screens = [];
   const animations = [];
   const deco = new THREE.Group();       // qo'zg'almas jihozlar: oxirida birlashtiriladi
@@ -273,32 +263,96 @@ export function buildOffice(scene) {
   const black = paint(0x23262e, .42, .55);
   const steel = paint(0x8d96a8, .28, .85);
   const white = paint(0xf4f1ea, .35);
-  const oak = paint(0xd9b88a, .42);
-  const walnut = paint(0x7a5334, .42);
+  const oak = wooden(0xf0d2ac, [1, .5]);
+  const walnut = wooden(0xb9855a, [1, .5]);
+  const chrome = paint(0xc3c9d2, .24, 1);
+  const leather = paint(0x23262d, .45, .1);
+  const frame = paint(0x2b2f36, .35, .7);
+  const glass = new THREE.MeshStandardMaterial({ color: 0xd6ecff, roughness: .05, transparent: true, opacity: .12, depthWrite: false, side: THREE.DoubleSide });
   const bezel = paint(0x11151f, .3, .6);
   const terracotta = paint(0xc9714e, .65);
 
   /* ---------- umumiy jihozlar ---------- */
-  function plant(x, z, scale = 1, pot = white) {
-    const g = group(deco, x, 0, z);
-    g.scale.setScalar(scale);
-    cyl(g, .38, .27, .62, pot, 0, .31, 0);
-    const random = noise(Math.round(Math.abs(x * 71 + z * 13)) + 3);
-    for (let i = 0; i < 18; i++) {
-      const angle = i * 2.4, reach = .08 + random() * .34;
-      const leaf = ball(g, .2, paint([0x2c8a4e, 0x39b56a, 0x62d08c][i % 3], .6), Math.cos(angle) * reach, .82 + random() * .86, Math.sin(angle) * reach);
-      leaf.scale.set(.5, 1.35, .2);
-      leaf.rotation.set(Math.sin(angle) * .75, -angle, -Math.cos(angle) * .75);
-    }
+  const plants = [];
+  function plant(x, z, scale = 1) { plants.push([x, z, scale]); }
+  function loadPlants() {
+    new GLTFLoader().load(`${PROPS}potted_plant_04/potted_plant_04.gltf`, ({ scene: model }) => {
+      model.traverse((o) => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
+      plants.forEach(([x, z, scale], i) => {
+        const copy = model.clone();
+        copy.position.set(x, 0, z);
+        copy.scale.setScalar(4.6 * scale);
+        copy.rotation.y = i * 2.4;
+        scene.add(copy);
+      });
+      onChange();
+    });
   }
-  function planter(x, z, length) {
-    box(deco, .8, .62, length, white, x, .31, z, .08);
-    const random = noise(Math.round(Math.abs(x * 7 + z * 31)) + 5);
-    for (let dz = -length / 2 + .35; dz < length / 2 - .2; dz += .38) {
-      const leaf = ball(deco, .3, paint([0x2c8a4e, 0x39b56a, 0x62d08c][Math.floor(random() * 3)], .65), x + random() * .2 - .1, .78 + random() * .22, z + dz);
-      leaf.scale.set(1, .85 + random() * .5, 1);
-    }
+
+  /* Oyna devor: qora ramka va shaffof oyna. axis "z" — chuqurlik bo'ylab, "x" — eniga. */
+  function partition(x, z0, z1, height = 3.1) {
+    const length = z1 - z0, middle = (z0 + z1) / 2, parts = Math.max(1, Math.round(length / 2.6));
+    for (let i = 0; i <= parts; i++) box(deco, .1, height, .1, frame, x, height / 2, z0 + i * length / parts, .02);
+    box(deco, .12, .1, length, frame, x, height, middle, .02);
+    box(deco, .12, .14, length, frame, x, .07, middle, .02);
+    const pane = add(scene, new THREE.PlaneGeometry(length, height - .2), glass, x, height / 2, middle);
+    pane.rotation.y = Math.PI / 2;
+    pane.castShadow = false;
   }
+
+  /* Panorama deraza va uning ortidagi shahar hamda kuzgi daraxtlar. */
+  function windows(z) {
+    const width = HALF_W * 2 + 2.2, parts = Math.round(width / 4.1);
+    still(box(deco, width, .45, .3, white, 0, .22, z, .06));
+    for (let i = 0; i <= parts; i++) still(box(deco, .16, 6.2, .18, frame, -width / 2 + i * width / parts, 3.5, z, .03));
+    for (const y of [.5, 4.6]) still(box(deco, width, .09, .16, frame, 0, y, z, .02));
+    still(box(deco, width + .4, .3, .5, frame, 0, 6.65, z, .08));
+    add(scene, new THREE.PlaneGeometry(width, 6.1), glass, 0, 3.55, z).castShadow = false;
+  }
+
+  function outdoors() {
+    const random = noise(137), dummy = new THREE.Object3D();
+    const ground = add(scene, new THREE.PlaneGeometry(700, 700), paint(0x626c7d, 1), 0, -6, 0);
+    ground.rotation.x = -Math.PI / 2;
+    ground.castShadow = false;
+
+    const facades = ["#9aa9bd", "#bcb4a6", "#7f93ad", "#c6cfda"].map((base) => {
+      const surface = canvasTexture(128, 256);
+      surface.ctx.fillStyle = base; surface.ctx.fillRect(0, 0, 128, 256);
+      for (let y = 8; y < 250; y += 18) for (let x = 7; x < 120; x += 16) { surface.ctx.fillStyle = random() > .5 ? "#d6eafa" : "#87abd0"; surface.ctx.fillRect(x, y, 10, 11); }
+      return new THREE.MeshBasicMaterial({ map: surface.texture });
+    });
+    const block = new THREE.BoxGeometry(1, 1, 1);
+    const building = (x, z, w, h, i) => {
+      const m = add(scene, block, facades[i % 4], x, -6 + h / 2, z);
+      m.scale.set(w, h, w);
+      m.castShadow = false;
+    };
+    for (let i = 0; i < 80; i++) building(-90 + random() * 180, BACK_Z - 24 - random() * 60, 3 + random() * 5, 5 + random() * 10, i);
+    for (let i = 0; i < 50; i++) building((i % 2 ? 1 : -1) * (HALF_W + 16 + random() * 40), BACK_Z + random() * 50, 3 + random() * 5, 4 + random() * 7, i);
+
+    const spots = [];
+    for (let x = -HALF_W - 2; x <= HALF_W + 2; x += 4.4) spots.push([x + random() * 2, .6 + random() * 1.6, BACK_Z - 4.5 - random() * 3.5, 1.8 + random() * .7]);
+    for (const side of [-1, 1]) for (let z = BACK_Z + 2; z < FRONT_Z; z += 5.5) spots.push([side * (HALF_W + 4.5 + random() * 2), -1.2 + random(), z + random() * 2, 1.5 + random() * .6]);
+    const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(.1, .18, 1, 8), paint(0x5b4434, 1), spots.length);
+    const perTree = 300;
+    const leaves = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .9, flatShading: true }), spots.length * perTree);
+    const tones = [0xd9822b, 0xe8a33d, 0xc25a22, 0xf0b84a, 0xb8481f].map((c) => new THREE.Color(c));
+    spots.forEach(([x, y, z, size], n) => {
+      dummy.rotation.set(0, 0, 0);
+      dummy.position.set(x, (y - 6) / 2, z); dummy.scale.set(size, y + 6, size); dummy.updateMatrix();
+      trunks.setMatrixAt(n, dummy.matrix);
+      for (let i = 0; i < perTree; i++) {
+        const a = random() * Math.PI * 2, u = random() * 2 - 1, r = Math.cbrt(random()) * size, q = Math.sqrt(1 - u * u);
+        dummy.position.set(x + Math.cos(a) * q * r * 1.15, y + u * r * .85, z + Math.sin(a) * q * r * .85);
+        dummy.rotation.set(random() * 3, random() * 3, random() * 3); dummy.scale.setScalar(.13 + random() * .15); dummy.updateMatrix();
+        leaves.setMatrixAt(n * perTree + i, dummy.matrix);
+        leaves.setColorAt(n * perTree + i, tones[Math.floor(random() * tones.length)]);
+      }
+    });
+    scene.add(trunks, leaves);
+  }
+
   function sofa(x, z, turn, color, width = 3.2) {
     const g = group(deco, x, 0, z, turn);
     const cloth = paint(color, .92);
@@ -310,13 +364,24 @@ export function buildOffice(scene) {
       box(g, .62, .5, .22, white, side * width * .24, .86, -.24, .1);
     }
   }
+  /* Charm ofis kreslosi: o'tirg'ich balandligi odam modeliga mos. */
+  function officeChair(g, cover) {
+    box(g, .82, .14, .76, cover, 0, .62, 0, .065);
+    const back = group(g, 0, 1.18, -.42);
+    back.rotation.x = -.08;
+    box(back, .74, .92, .11, cover, 0, 0, 0, .055);
+    box(back, .5, .22, .15, cover, 0, .54, .01, .07);
+    box(back, .1, .44, .05, chrome, 0, -.52, -.03, .02);
+    for (const side of [-1, 1]) { box(g, .09, .06, .48, cover, side * .45, .93, -.04, .025); box(g, .05, .3, .07, chrome, side * .45, .77, -.12, .02); }
+    cyl(g, .055, .055, .47, chrome, 0, .31, 0);
+    for (let i = 0; i < 5; i++) {
+      const angle = i / 5 * Math.PI * 2;
+      box(g, .07, .05, .44, chrome, Math.sin(angle) * .22, .1, Math.cos(angle) * .22, .02).rotation.y = angle;
+      ball(g, .055, black, Math.sin(angle) * .42, .055, Math.cos(angle) * .42);
+    }
+  }
   function chair(x, z, turn, color) {
-    const g = group(deco, x, 0, z, turn);
-    const cloth = paint(color, .75);
-    box(g, .72, .12, .68, cloth, 0, .6, 0, .05);
-    box(g, .68, .72, .1, cloth, 0, 1.04, -.34, .045);
-    cyl(g, .06, .06, .52, black, 0, .3, 0);
-    cyl(g, .32, .36, .05, black, 0, .04, 0);
+    officeChair(group(deco, x, 0, z, turn), color == null ? leather : paint(color, .5, .1));
   }
   function coffeeTable(x, z, radius = .8) {
     cyl(deco, radius, radius, .09, walnut, x, .62, z);
@@ -372,34 +437,48 @@ export function buildOffice(scene) {
 
   /* ---------- pol, devor, yo'lak ---------- */
   still(box(deco, HALF_W * 2 + 3, .6, FRONT_Z - BACK_Z + 4.4, paint(0x1a1f2e, .5, .4), 0, -.52, .8, .2));
-  const wood = woodTexture();
-  wood.repeat.set(9, 5);
-  still(add(scene, new THREE.BoxGeometry(HALF_W * 2 + 2.2, .22, FRONT_Z - BACK_Z + 3.6), paint(0xffffff, .55, 0, { map: wood }), 0, -.12, .8));
-  flat(scene, HALF_W * 2, HALL * 2 - .8, paint(0x5b6274, .8), 0, .008, 0);
-  for (let x = -34; x <= 34.01; x += 1.7) flat(deco, .8, .12, white, x, .016, 0);
+  const parquet = new THREE.MeshStandardMaterial({ color: 0xf1e3d0, roughness: .55 });
+  textured(parquet, "wood_floor/Diffuse.jpg", { repeat: [24, 12] });
+  textured(parquet, "wood_floor/nor_gl.jpg", { key: "normalMap", srgb: false, repeat: [24, 12] });
+  still(add(scene, new THREE.BoxGeometry(HALF_W * 2 + 2.2, .22, FRONT_Z - BACK_Z + 3.6), parquet, 0, -.12, .8));
+  flat(scene, HALF_W * 2, HALL * 2 - .8, paint(0xb9bcc4, .8), 0, .008, 0);
 
-  for (const room of ROOMS) {
-    const x = roomX(room), z = roomZ(room);
-    const rug = new THREE.Color(room.color).lerp(new THREE.Color(0x6a6f7e), .62).getHex();
-    flat(scene, ROOM_W - 2.4, ROOM_D - 3.2, paint(rug, .95), x, .012, z + ROOM_D / 2 + .5);
-    for (const dz of [-1, 1]) flat(deco, ROOM_W - 2.4, .14, paint(new THREE.Color(room.color).getHex(), .8), x, .02, z + ROOM_D / 2 + .5 + dz * (ROOM_D - 3.2) / 2);
+  /* har bir agentning xonasi: gilam, nom yozuvi */
+  for (const agent of AGENTS) {
+    const room = ROOM_BY_ID[agent.room];
+    const o = roomX(room) + agent.side * SIDE, z = roomZ(room);
+    const tint = new THREE.Color(agent.color);
+    flat(scene, 9.4, 8.2, paint(tint.clone().lerp(new THREE.Color(0xd8d2c6), .74).getHex(), .96), o, .012, z + 7.4);
+    for (const dz of [-1, 1]) flat(deco, 9.4, .14, paint(tint.getHex(), .8), o, .022, z + 7.4 + dz * 4.1);
+    const label = screen(scene, 6.4, .9, 640, 90, (ctx) => text(ctx, `${agent.name.toUpperCase()} XONASI`, 320, 46, "#2b3147", 44, "center", 800),
+      o, .035, z + 10.9, { key: () => 1, clear: true });
+    label.rotation.x = -Math.PI / 2;
   }
 
-  add(scene, new THREE.PlaneGeometry(HALF_W * 2 + 2.2, 7.2), new THREE.MeshBasicMaterial({ map: windowWall(), toneMapped: false, color: 0xe4e4e4 }), 0, 3.6, BACK_Z - .8).castShadow = false;
-  still(box(deco, HALF_W * 2 + 2.4, .26, .4, black, 0, 7.3, BACK_Z - .9, .08));
+  windows(BACK_Z - .8);
+  outdoors();
   screen(scene, 10, 1.5, 1000, 150, (ctx) => {
     panel(ctx, 5, 5, 990, 140, 40, "#10162b", "#66d9ff", 8);
     text(ctx, "ZEYD O.S", 500, 80, "#ffffff", 96, "center", 800);
-  }, 0, 6.2, BACK_Z - .7, { key: () => 1, clear: true });
+  }, -ROOM_W / 2, 7.65, BACK_Z - .7, { key: () => 1, clear: true });
 
-  /* bo'limlar orasida devor yo'q: faqat past gul tuvaklari va o'simliklar */
+  /* bo'limlar va xonalar orasida oyna devorlar */
   for (const x of [-ROOM_W / 2, ROOM_W / 2]) {
-    for (const z of [BACK_Z, HALL]) { planter(x, z + 5.2, 4.4); planter(x, z + 10.6, 4.4); }
-    for (const z of [-HALL + .2, HALL - .2]) plant(x, z, .9, terracotta);
+    partition(x, BACK_Z - .6, -HALL - .4);
+    partition(x, HALL + .4, FRONT_Z - 3);
+    for (const z of [-HALL + .2, HALL - .2]) plant(x, z, .9);
   }
-  for (const x of [-HALF_W - .4, HALF_W + .4]) {
-    for (const z of [BACK_Z + 1, -HALL - 1.5, HALL + 1.5, FRONT_Z - .5]) plant(x, z, 1.35, terracotta);
-    for (const z of [BACK_Z + 7.5, HALL + 7.5]) planter(x, z, 7);
+  for (const room of ROOMS) {
+    const x = roomX(room), z = roomZ(room);
+    partition(x - AISLE, z + .2, z + WALL_END);
+    if (room.id !== "boss") { partition(x + AISLE, z + .2, z + WALL_END); continue; }
+    partition(x + AISLE, z + .2, z + 5);       // majlislar zali devori, o'rtada eshik o'rni
+    partition(x + AISLE, z + 8.4, z + 13.2);
+  }
+  for (const x of [-HALF_W - .9, HALF_W + .9]) {
+    partition(x, BACK_Z - .6, -HALL - .4);
+    partition(x, HALL + .4, FRONT_Z - 1);
+    for (const z of [BACK_Z + 1, -HALL - 1.5, HALL + 1.5, FRONT_Z - .5]) plant(x - Math.sign(x) * .9, z, 1.1);
   }
   /* yo'lak uchlari: choyxona va suv */
   for (const side of [-1, 1]) {
@@ -515,14 +594,14 @@ export function buildOffice(scene) {
     const spot = STATIONS[agent.key].desk;
     const x = spot.x, z = spot.z + 1.12, s = agent.side;
     const color = new THREE.Color(agent.color);
-    box(deco, 3, .1, 1.2, agent.key === "ceo" ? walnut : white, x, 1.08, z, .045);
+    box(deco, 3, .1, 1.2, agent.key === "ceo" ? walnut : oak, x, 1.08, z, .045);
     box(deco, 2.7, .6, .07, paint(color.clone().multiplyScalar(.55).getHex(), .7), x, .68, z + .52, .03);
     for (const side of [-1, 1]) {
       box(deco, .08, 1.02, 1.1, black, x + side * 1.42, .52, z, .03);
       box(deco, .55, .85, 1, oak, x + side * 1.05, .47, z - .02, .05);
     }
-    box(deco, .8, .032, .28, black, x, 1.147, z - .3, .012);
-    box(deco, .12, .045, .18, black, x + s * .6, 1.152, z - .3, .022);
+    box(deco, .8, .032, .28, black, x, 1.147, z - .42, .012);
+    box(deco, .12, .045, .18, black, x + s * .6, 1.152, z - .42, .022);
     cyl(deco, .1, .08, .22, paint(color.getHex(), .3), x + s * .75, 1.24, z + .05);
     for (let i = 0; i < 3; i++) box(deco, .4, .012, .5, white, x + s * .3, 1.136 + i * .013, z + .24, .004).rotation.y = i * .09 - .06;
     /* stol chirog'i */
@@ -554,18 +633,10 @@ export function buildOffice(scene) {
     /* kreslo: o'tirganda stolga suriladi, turganda chetga chiqadi */
     const seat = new THREE.Group();
     scene.add(seat);
-    const cloth = paint(color.clone().multiplyScalar(.6).getHex(), .75);
-    box(seat, .82, .14, .76, cloth, 0, .57, 0, .065);
-    box(seat, .76, 1.02, .13, cloth, 0, 1.18, -.44, .06);
-    for (const side of [-1, 1]) { box(seat, .08, .26, .08, black, side * .45, .72, -.05, .03); box(seat, .12, .06, .46, black, side * .45, .87, .02, .028); }
-    cyl(seat, .055, .055, .45, steel, 0, .29, 0);
-    for (let i = 0; i < 5; i++) {
-      const angle = i / 5 * Math.PI * 2;
-      box(seat, .07, .05, .42, black, Math.sin(angle) * .2, .09, Math.cos(angle) * .2, .02).rotation.y = angle;
-    }
+    officeChair(seat, paint(color.clone().multiplyScalar(.32).getHex(), .45, .1));
     seat.traverse((o) => { o.castShadow = false; });
     mergeStatic(seat);
-    seat.position.set(x - s * 1.9, 0, spot.z - .5);
+    seat.position.set(x - s * 1.9, 0, spot.z - .05);
     animations.push((t, st) => {
       const seated = st.agents[agent.key].active === "desk";
       seat.position.x += ((seated ? x : x - s * 1.9) - seat.position.x) * .14;
@@ -607,12 +678,27 @@ export function buildOffice(scene) {
   {
     const { o, z, x } = half("ceo");
     const meet = x + SIDE;
-    /* yig'ilish stoli va sakkizta kreslo */
-    box(deco, 6.4, .16, 2.5, walnut, meet, 1.04, z + 9, .07);
-    for (const dx of [-2.2, 2.2]) box(deco, .8, .96, 1.2, black, meet + dx, .5, z + 9, .12);
-    still(box(deco, 4.2, .02, .09, lit(0xffd45e, .9), meet, 1.13, z + 9, .008));
-    for (const dx of [-2.4, -.8, .8, 2.4]) { chair(meet + dx, z + 7.4, 0, 0x9a7a2c); chair(meet + dx, z + 10.6, Math.PI, 0x9a7a2c); }
-    for (const dx of [-1.9, .3, 2]) { box(deco, .5, .03, .36, black, meet + dx, 1.14, z + 9.4, .01); cyl(deco, .09, .08, .18, white, meet + dx + .45, 1.22, z + 8.7); }
+    /* majlislar zali: gilam, katta stol, sakkizta kreslo, papkalar */
+    flat(scene, 10.4, 11.4, paint(0x333a55, .96), meet, .014, z + 8.4);
+    for (const dz of [-1, 1]) flat(deco, 10.4, .16, paint(0xd8ae4a, .5, .5), meet, .024, z + 8.4 + dz * 5.7);
+    const title = screen(scene, 7, .9, 700, 90, (ctx) => text(ctx, "MAJLISLAR ZALI", 350, 46, "#ffd45e", 52, "center", 800),
+      meet - .6, .04, z + 12.3, { key: () => 1, clear: true });
+    title.rotation.x = -Math.PI / 2;
+    box(deco, 7, .11, 2.6, walnut, meet, 1.075, z + 9, .05);
+    for (const dx of [-2.4, 2.4]) box(deco, .16, 1.02, 1.9, chrome, meet + dx, .51, z + 9, .04);
+    box(deco, 4.8, .1, .14, chrome, meet, .82, z + 9, .03);
+    const folders = [0xf2c94c, 0x6c8ecf, 0xd9d4c7];
+    [-2.4, 0, 2.4].forEach((dx, i) => {
+      chair(meet + dx, z + 7.45, 0);
+      chair(meet + dx, z + 10.55, Math.PI);
+      for (const side of [-1, 1]) {
+        box(deco, .46, .012, .6, white, meet + dx - .14, 1.138, z + 9 + side * .78, .004).rotation.y = .1 * side;
+        box(deco, .5, .05, .64, paint(folders[(i + (side > 0 ? 1 : 0)) % 3], .6), meet + dx + .48, 1.155, z + 9 + side * .62, .008).rotation.y = -.18 * side;
+        cyl(deco, .08, .07, .2, paint(0x9fd8ff, .08, .1, { transparent: true, opacity: .55 }), meet + dx - .65, 1.23, z + 9 + side * .45);
+      }
+    });
+    chair(meet - 4.2, z + 9, Math.PI / 2);
+    chair(meet + 4.2, z + 9, -Math.PI / 2);
 
     /* umumiy holat ekrani */
     wallScreen(meet, z + .6, 7.6, 4.75, (ctx, t, s) => {
@@ -649,15 +735,15 @@ export function buildOffice(scene) {
 
     shelf(o - 5, z + 3.8, Math.PI / 2, 3);
     /* mukofotlar javoni */
-    box(deco, 2.6, .9, .7, walnut, x, .45, z + .9, .08);
-    for (const [dx, h] of [[-.8, .55], [0, .8], [.8, .55]]) {
-      cyl(deco, .14, .18, .1, black, x + dx, .95, z + .9);
-      cyl(deco, .04, .04, h * .5, paint(0xffd45e, .2, .85), x + dx, 1 + h * .25, z + .9);
-      cyl(deco, .24, .09, h * .55, paint(0xffd45e, .2, .85), x + dx, 1 + h * .75, z + .9);
+    box(deco, .7, .9, 2.4, walnut, o - 5.1, .45, z + 6.8, .08);
+    for (const [dz, h] of [[-.75, .55], [0, .8], [.75, .55]]) {
+      cyl(deco, .14, .18, .1, black, o - 5.1, .95, z + 6.8 + dz);
+      cyl(deco, .04, .04, h * .5, paint(0xffd45e, .2, .85), o - 5.1, 1 + h * .25, z + 6.8 + dz);
+      cyl(deco, .24, .09, h * .55, paint(0xffd45e, .2, .85), o - 5.1, 1 + h * .75, z + 6.8 + dz);
     }
     /* mehmon burchagi */
-    sofa(o - .6, z + 13.8, Math.PI, 0x3d4466, 3.6);
-    sofa(o - 3.8, z + 12.4, Math.PI / 2, 0x3d4466, 2.4);
+    sofa(o - .6, z + 13.8, Math.PI, 0x2b2e38, 3.6);
+    sofa(o - 3.8, z + 12.4, Math.PI / 2, 0x2b2e38, 2.4);
     coffeeTable(o - .6, z + 12.2);
     lamp(o - 4.2, z + 14.2);
     plant(o + 2.4, z + 14, 1.2);
@@ -674,8 +760,8 @@ export function buildOffice(scene) {
       panel(ctx, 30, 210, w - 60, 30, 15, "#d9d3c4");
       panel(ctx, 30, 210, Math.max(30, (w - 60) * Math.min(f.current / f.target, 1)), 30, 15, "#8a6b1f");
       text(ctx, `kuniga +${f.needed_per_day} kerak`, w / 2, 278, "#1a2140", 32, "center", 700);
-    }, meet + 3.6, z + 13.4, { turn: -.3, base: .6, key: (s) => JSON.stringify(s.agents.ceo.goal?.followers ?? null) });
-    plant(meet - 4, z + 13.6, 1.2, terracotta);
+    }, meet + 3.6, z + 13.6, { turn: -.3, base: .6, key: (s) => JSON.stringify(s.agents.ceo.goal?.followers ?? null) });
+    plant(meet - 4.4, z + 13.6, 1.2);
   }
 
   /* ===== KONTENT: kontent ovchisi ===== */
@@ -1139,18 +1225,19 @@ export function buildOffice(scene) {
 
   mergeStatic(deco);
   mergeStatic(frontFrames);
+  loadPlants();
 
   /* ---------- yorug'lik ---------- */
-  scene.add(new THREE.HemisphereLight(0xeaf2ff, 0x8a7560, 1.05));
-  const sun = new THREE.DirectionalLight(0xfff0da, 1.9);
-  sun.position.set(18, 34, 26);
+  scene.add(new THREE.HemisphereLight(0xeaf2ff, 0x8a7560, .72));
+  const sun = new THREE.DirectionalLight(0xffe6c4, 2.2);
+  sun.position.set(-20, 32, 22);
   sun.castShadow = true;
   sun.shadow.mapSize.set(4096, 4096);
   Object.assign(sun.shadow.camera, { left: -46, right: 46, top: 30, bottom: -30, near: 1, far: 100 });
   sun.shadow.bias = -.0003; sun.shadow.normalBias = .04; sun.shadow.radius = 3;
   scene.add(sun);
-  const fill = new THREE.DirectionalLight(0xaecbff, .45);
-  fill.position.set(-24, 14, 12);
+  const fill = new THREE.DirectionalLight(0xc9dcff, .6);
+  fill.position.set(24, 14, 14);
   scene.add(fill);
 
   let drawn = -1;
